@@ -56,8 +56,10 @@ try:
 except Exception as exc:
     cause = root(exc)
     if isinstance(cause, httpx.HTTPStatusError):
-        print(f"DENIED HTTP {cause.response.status_code}: {' '.join(cause.response.text.split())[:90]}")
-    elif isinstance(cause, (httpx.TimeoutException, httpx.ConnectError)):
+        # The MCP client streams responses, so read the body with a plain request.
+        r = httpx.post(url, headers=headers or {}, json={})
+        print(f"DENIED HTTP {cause.response.status_code}: {' '.join(r.text.split())[:90]}")
+    elif "Timeout" in type(cause).__name__ or "ConnectError" in type(cause).__name__:
         print(f"DENIED connection: {type(cause).__name__}")
     elif "AccessDenied" in str(cause) or "Invalid actor token" in str(cause):
         print(f"DENIED: {str(cause)[:160]}")
