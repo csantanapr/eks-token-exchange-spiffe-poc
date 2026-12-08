@@ -37,8 +37,31 @@ left += [g["logGroupName"] for prefix in (f"/aws/lambda/{a.name}", f"/aws/eks/{a
 left += [x["Name"] for x in s.client("secretsmanager").list_secrets(
     Filters=[{"Key": "name", "Values": [a.name + "/"]}])["SecretList"]]
 
-# Resources that are being deleted can still be listed for a few minutes.
-left = sorted(set(left))
+
+
+def gone(arn):
+    """The tagging API lags behind deletes, so confirm each ARN it lists is really there."""
+    ec2, rid = s.client("ec2"), arn.split("/")[-1]
+    try:
+        if ":userpool/" in arn:
+            s.client("cognito-idp").describe_user_pool(UserPoolId=rid)
+        elif ":natgateway/" in arn:
+            return ec2.describe_nat_gateways(NatGatewayIds=[rid])["NatGateways"][0]["State"] == "deleted"
+        elif ":security-group-rule/" in arn:
+            return not ec2.describe_security_group_rules(SecurityGroupRuleIds=[rid])["SecurityGroupRules"]
+        elif ":security-group/" in arn:
+            ec2.describe_security_groups(GroupIds=[rid])
+        elif ":kms:" in arn:
+            # EKS encryption keys wait at least 7 days in PendingDeletion; nothing more to do.
+            return s.client("kms").describe_key(KeyId=rid)["KeyMetadata"]["KeyState"] == "PendingDeletion"
+        else:
+            return False
+        return False
+    except Exception as e:  # NotFound-type errors mean it is gone
+        return "NotFound" in type(e).__name__ or "NotFound" in str(e) or "does not exist" in str(e)
+
+
+left = sorted(x for x in set(left) if not (x.startswith("arn:") and gone(x)))
 if left:
     print("Still present:")
     print("\n".join("  " + x for x in left))
