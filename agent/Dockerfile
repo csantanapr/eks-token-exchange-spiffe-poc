@@ -4,7 +4,7 @@ WORKDIR /app
 # `uv pip compile requirements.txt -o requirements.lock`).
 COPY requirements.lock .
 RUN pip install --no-cache-dir --no-deps -r requirements.lock
-COPY token_exchange.py app.py entrypoint.py check_mcp.py ./
+COPY token_exchange.py app.py entrypoint.py check_mcp.py show_tokens.py ./
 RUN useradd --uid 10001 app && chown -R app /app
 USER 10001
 EXPOSE 8000

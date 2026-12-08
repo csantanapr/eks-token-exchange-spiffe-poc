@@ -5,8 +5,9 @@ source "$(dirname "$0")/common.sh"
 FAIL=0
 venv pytest httpx strands-agents==1.69.0 "mcp[cli]>=1.10,<2"
 
-step "Unit test"
+step "Unit tests (token exchange, token scrubbing)"
 (cd "$ROOT/agent" && "$PY" -m pytest -q -p no:cacheprovider test_token_exchange.py) || FAIL=1
+"$PY" -m pytest -q -p no:cacheprovider "$ROOT/scripts/test_scrub_claims.py" || FAIL=1
 
 step "Terraform fmt and validate"
 terraform -chdir="$ROOT/terraform" fmt -check -recursive || FAIL=1

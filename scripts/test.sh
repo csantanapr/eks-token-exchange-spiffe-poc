@@ -41,5 +41,5 @@ else
   echo "FAIL  chat UI"; FAIL=1
 fi
 
-rm -f "$BUILD/alice.token"
+rm -f "$BUILD/alice.token" "$BUILD/alice.id_token"
 [ $FAIL -eq 0 ] && echo "All checks passed." || { echo "Some checks failed."; exit 1; }
