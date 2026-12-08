@@ -1,7 +1,9 @@
 FROM public.ecr.aws/docker/library/python:3.12-slim
 WORKDIR /app
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# requirements.lock pins every package (generated from requirements.txt with
+# `uv pip compile requirements.txt -o requirements.lock`).
+COPY requirements.lock .
+RUN pip install --no-cache-dir --no-deps -r requirements.lock
 COPY token_exchange.py app.py entrypoint.py check_mcp.py ./
 RUN useradd --uid 10001 app && chown -R app /app
 USER 10001

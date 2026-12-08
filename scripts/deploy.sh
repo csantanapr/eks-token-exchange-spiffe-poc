@@ -30,7 +30,7 @@ eval "$("$PY" "$ROOT/scripts/env_from_json.py" "$BUILD/workload-identity.json")"
 step "Building and pushing images to your ECR ($OCI)"
 REGISTRY="${AGENT_REPO%%/*}"
 aws ecr get-login-password --region "$AWS_REGION" | $OCI login --username AWS --password-stdin "$REGISTRY" >/dev/null
-TAG=$(cat "$ROOT"/agent/*.py "$ROOT"/agent/Dockerfile "$ROOT"/agent/requirements.txt \
+TAG=$(cat "$ROOT"/agent/*.py "$ROOT"/agent/Dockerfile "$ROOT"/agent/requirements.lock \
           "$ROOT"/mcp-server/* | sha256sum | cut -c1-12)
 export AGENT_IMAGE="$AGENT_REPO:$TAG" MCP_IMAGE="$MCP_REPO:$TAG"
 $OCI build --quiet --platform linux/amd64 -t "$AGENT_IMAGE" "$ROOT/agent" >/dev/null
