@@ -1,8 +1,9 @@
 """Browser steps for the smoke test, through the real Managed Login page (headless Chromium).
 
   token        Sign in as alice with the authorization code flow (PKCE + state),
-               redirecting to a loopback address (RFC 8252), and save her access
-               token to .build/alice.token (mode 0600). The token is never printed.
+               redirecting to a loopback address (RFC 8252), and save her access and ID
+               tokens to .build/alice.token and .build/alice.id_token (mode 0600).
+               The tokens are never printed.
   ui           Open the chat UI on its CloudFront address, sign in as alice,
                ask about an order and require the tool's answer.
                --screenshots DIR saves the pages it passes through.
@@ -60,10 +61,10 @@ def get_token(out, user, web, browser, build):
                       data={"grant_type": "authorization_code", "code": params["code"][0],
                             "redirect_uri": REDIRECT, "code_verifier": verifier})
     resp.raise_for_status()
-    path = os.path.join(build, "alice.token")
-    with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
-        f.write(resp.json()["access_token"])
-    print("signed in as alice through Managed Login; access token saved (not printed)")
+    for name, key in (("alice.token", "access_token"), ("alice.id_token", "id_token")):
+        with open(os.open(os.path.join(build, name), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+            f.write(resp.json()[key])
+    print("signed in as alice through Managed Login; tokens saved (not printed)")
 
 
 def ui_check(out, user, browser, shots, question, expect):
