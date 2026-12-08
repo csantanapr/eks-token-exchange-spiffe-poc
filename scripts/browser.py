@@ -73,8 +73,16 @@ def ui_check(out, user, browser, shots, question, expect):
         if shots:
             page.screenshot(path=os.path.join(shots, name))
 
-    page.goto(out["ui_url"])
-    page.get_by_role("button", name="Continue with").first.click()   # Chainlit's Cognito button
+    # Right after a rollout the load balancer may need a minute to mark the new pod healthy.
+    for _ in range(12):
+        page.goto(out["ui_url"])
+        button = page.get_by_role("button", name="Continue with").first   # Chainlit's Cognito button
+        try:
+            button.wait_for(timeout=15000)
+            break
+        except Exception:
+            continue
+    button.click()
     page.wait_for_selector("input[name=username]", timeout=30000)
     shot("01-managed-login.png")
     sign_in(page, user)
