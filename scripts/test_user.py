@@ -36,7 +36,7 @@ except ClientError as e:
     except ClientError as e2:
         if code(e2) != "UsernameExistsException":
             raise
-    password = "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(16)) + "Aa1"
+    password = "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(16)) + "Aa1-"  # meets the default policy
     cognito.admin_set_user_password(UserPoolId=pool, Username="alice", Password=password, Permanent=True)
     cognito.admin_add_user_to_group(UserPoolId=pool, Username="alice", GroupName="support")
     sm.create_secret(Name=secret_id, SecretString=json.dumps({"username": "alice", "password": password}),
