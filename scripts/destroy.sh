@@ -19,7 +19,7 @@ if $TF output -json 2>/dev/null | grep -q cluster_name; then
   fi
   if [ "$STATUS" = ACTIVE ] && \
      aws eks update-kubeconfig --name "$CLUSTER_NAME" --region "$AWS_REGION" --kubeconfig "$KUBECONFIG" >/dev/null; then
-    kubectl delete namespace token-exchange --ignore-not-found --timeout=180s || true
+    kubectl delete namespace token-exchange --ignore-not-found --timeout=180s 2>/dev/null || true
   fi
 
   step "Workload identity, Cognito identity provider, exchange client"

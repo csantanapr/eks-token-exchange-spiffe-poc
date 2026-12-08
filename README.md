@@ -21,7 +21,7 @@ One command deploys it, one command tests it, and one command removes it.
 ```bash
 git clone https://github.com/csantanapr/eks-token-exchange-spiffe-poc.git
 cd eks-token-exchange-spiffe-poc
-make deploy    # about 25 minutes; prints the chat UI address and the test user's password
+make deploy    # about 15 minutes; prints the chat UI address and the test user's password
 make test      # smoke test: allowed and denied cases, then the chat UI; non-zero exit on a wrong outcome
 make destroy   # removes everything, then lists anything left (non-zero exit if so)
 ```
@@ -34,7 +34,7 @@ Optional settings: `AWS_REGION` (default `us-west-2`) and `NAME` (default `token
 ==> Test user
 Test user: alice   password: <generated>   (shown once; also in Secrets Manager as token-exchange-poc/test-user)
 
-Done in 24 min.
+Done in 14 min.
   Chat UI:    https://<id>.cloudfront.net  (sign in as alice)
   Smoke test: make test
   Clean up:   make destroy

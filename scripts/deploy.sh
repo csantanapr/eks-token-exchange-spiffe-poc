@@ -15,7 +15,7 @@ python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))' || { echo "python3
 aws sts get-caller-identity --query Arn --output text >/dev/null || { echo "aws: no credentials"; exit 1; }
 venv
 
-step "Terraform: VPC, EKS Auto Mode cluster, Cognito, Lambda, IAM, DynamoDB, ECR, CloudFront (about 20 minutes the first time)"
+step "Terraform: VPC, EKS Auto Mode cluster, Cognito, Lambda, IAM, DynamoDB, ECR, CloudFront (about 12 minutes the first time)"
 $TF init -input=false >/dev/null
 $TF apply -input=false -auto-approve
 load_outputs
