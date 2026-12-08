@@ -2,7 +2,7 @@
 # Smoke test: the allowed case must work and every denied case must be refused.
 # Exits non-zero on any wrong outcome.
 source "$(dirname "$0")/common.sh"
-venv playwright==1.65.3
+venv playwright==1.65.3 httpx
 "$PY" -m playwright install chromium >/dev/null
 load_outputs
 NS=token-exchange

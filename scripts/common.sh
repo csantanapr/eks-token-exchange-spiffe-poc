@@ -10,6 +10,7 @@ export TF_VAR_region="$AWS_REGION" TF_VAR_name="$NAME"
 # This sample's own kubeconfig, so your ~/.kube/config is not changed.
 export KUBECONFIG="$BUILD/kubeconfig"
 VENV="$BUILD/venv"
+export PIP_DISABLE_PIP_VERSION_CHECK=1
 PY="$VENV/bin/python"
 TF="terraform -chdir=$ROOT/terraform"
 
