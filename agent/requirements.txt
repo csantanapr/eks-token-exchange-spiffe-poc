@@ -1,0 +1,7 @@
+strands-agents==1.69.0
+mcp[cli]>=1.10,<2
+chainlit==2.12.0
+# GetWebIdentityToken (EKS workload identity) and GetDerivedToken (Cognito token
+# exchange) first shipped in boto3 1.44.20.
+boto3>=1.44.20
+httpx

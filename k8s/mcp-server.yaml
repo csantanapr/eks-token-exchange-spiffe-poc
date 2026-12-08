@@ -1,0 +1,73 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mcp-server
+  namespace: token-exchange
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcp-server
+  namespace: token-exchange
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: mcp-server }
+  template:
+    metadata:
+      labels: { app: mcp-server }
+    spec:
+      serviceAccountName: mcp-server # Pod Identity role: dynamodb:GetItem on the orders table
+      nodeSelector: { kubernetes.io/arch: amd64 }
+      containers:
+        - name: mcp-server
+          image: ${MCP_IMAGE}
+          env:
+            - { name: ORDERS_TABLE, value: "${ORDERS_TABLE}" }
+            - { name: AWS_REGION, value: "${AWS_REGION}" }
+          ports: [{ containerPort: 8080 }]
+          resources: { requests: { cpu: 100m, memory: 128Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mcp-server
+  namespace: token-exchange
+spec:
+  selector: { app: mcp-server }
+  ports:
+    - port: 8080
+      targetPort: 8080
+      appProtocol: agentgateway.dev/mcp # agentgateway speaks MCP to this Service
+---
+# agentgateway's view of the MCP server, and the /mcp route to it.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata:
+  name: mcp-backend
+  namespace: token-exchange
+spec:
+  mcp:
+    targets:
+      - name: orders
+        static:
+          backendRef: { name: mcp-server }
+          port: 8080
+          protocol: StreamableHTTP
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: mcp
+  namespace: token-exchange
+spec:
+  parentRefs:
+    - name: agentgateway
+      namespace: agentgateway-system
+  rules:
+    - matches:
+        - path: { type: PathPrefix, value: /mcp }
+      backendRefs:
+        - name: mcp-backend
+          group: agentgateway.dev
+          kind: AgentgatewayBackend

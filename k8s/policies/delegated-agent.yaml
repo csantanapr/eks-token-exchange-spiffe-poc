@@ -1,0 +1,75 @@
+# Only the right user, through the right pod.
+#
+#   mcp-authn        Cognito signature, issuer, expiry (401). `audiences` is only
+#                    checked when a token has an `aud` claim; a Cognito sign-in
+#                    access token has none, so mcp-delegation checks aud itself.
+#   mcp-delegation   every /mcp request must carry a delegated token for this
+#                    gateway, with the tool scope, acting for the allowed agent
+#                    pod's SPIFFE ID (403 otherwise).
+#   mcp-tool-authz   per tool: lookup_order for any user, initiate_return for
+#                    group `support` (the pre token trigger adds `groups`).
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata:
+  name: cognito-jwks
+  namespace: agentgateway-system
+spec:
+  static:
+    host: cognito-idp.${AWS_REGION}.amazonaws.com
+    port: 443
+  policies:
+    tls: {}
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: mcp-authn
+  namespace: agentgateway-system
+spec:
+  targetRefs:
+    - { kind: Gateway, name: agentgateway, group: gateway.networking.k8s.io }
+  traffic:
+    jwtAuthentication:
+      mode: Strict
+      providers:
+        - issuer: ${COGNITO_ISSUER}
+          audiences: [mcp-gateway]
+          jwks:
+            remote:
+              backendRef:
+                { group: agentgateway.dev, kind: AgentgatewayBackend, name: cognito-jwks, namespace: agentgateway-system, port: 443 }
+              jwksPath: /${USER_POOL_ID}/.well-known/jwks.json
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: mcp-delegation
+  namespace: token-exchange
+spec:
+  targetRefs:
+    - { kind: HTTPRoute, name: mcp, group: gateway.networking.k8s.io }
+  traffic:
+    authorization:
+      action: Require
+      policy:
+        matchExpressions:
+          - 'has(jwt.aud) && jwt.aud == "mcp-gateway"'
+          - 'has(jwt.scope) && "mcp-gateway/tools.call" in jwt.scope.split(" ")'
+          - 'has(jwt.act) && jwt.act.sub == "${AGENT_SPIFFE_ID}" && jwt.act.iss == "${WI_ISSUER}"'
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: mcp-tool-authz
+  namespace: token-exchange
+spec:
+  targetRefs:
+    - { kind: AgentgatewayBackend, name: mcp-backend, group: agentgateway.dev }
+  backend:
+    mcp:
+      authorization:
+        action: Allow
+        policy:
+          matchExpressions:
+            - 'mcp.tool.name == "lookup_order"'
+            - 'mcp.tool.name == "initiate_return" && has(jwt.groups) && "support" in jwt.groups'

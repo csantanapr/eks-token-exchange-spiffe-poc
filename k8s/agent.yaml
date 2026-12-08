@@ -1,0 +1,95 @@
+# The agent pod (chat UI + Strands agent) under service account customer-agent,
+# which is the identity the gateway allows. other-agent runs the same image
+# under another service account; the smoke test uses it to show a refusal.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: customer-agent
+  namespace: token-exchange
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: other-agent
+  namespace: token-exchange
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent
+  namespace: token-exchange
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: agent }
+  template:
+    metadata:
+      labels: { app: agent }
+    spec:
+      serviceAccountName: customer-agent
+      nodeSelector: { kubernetes.io/arch: amd64 }
+      containers:
+        - name: agent
+          image: ${AGENT_IMAGE}
+          env:
+            - { name: AWS_REGION, value: "${AWS_REGION}" }
+            - { name: MODEL_ID, value: "${MODEL_ID}" }
+            # Secrets Manager secrets loaded into the environment at start.
+            - { name: SECRET_IDS, value: "${WEB_SECRET_ID},${EXCHANGE_SECRET_ID}" }
+            - { name: OAUTH_COGNITO_DOMAIN, value: "${COGNITO_DOMAIN}" }
+            - { name: OAUTH_COGNITO_SCOPE, value: "openid email profile mcp-gateway/tools.call" }
+            - { name: CHAINLIT_URL, value: "${UI_URL}" }
+          ports: [{ containerPort: 8000 }]
+          readinessProbe:
+            httpGet: { path: /, port: 8000 }
+          resources: { requests: { cpu: 250m, memory: 512Mi } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: other-agent
+  namespace: token-exchange
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: other-agent }
+  template:
+    metadata:
+      labels: { app: other-agent }
+    spec:
+      serviceAccountName: other-agent
+      nodeSelector: { kubernetes.io/arch: amd64 }
+      containers:
+        - name: agent
+          image: ${AGENT_IMAGE}
+          env:
+            - { name: AWS_REGION, value: "${AWS_REGION}" }
+            - { name: MODEL_ID, value: "${MODEL_ID}" }
+            # Secrets Manager secrets loaded into the environment at start.
+            - { name: SECRET_IDS, value: "${WEB_SECRET_ID},${EXCHANGE_SECRET_ID}" }
+            - { name: OAUTH_COGNITO_DOMAIN, value: "${COGNITO_DOMAIN}" }
+            - { name: OAUTH_COGNITO_SCOPE, value: "openid email profile mcp-gateway/tools.call" }
+            - { name: CHAINLIT_URL, value: "${UI_URL}" }
+          resources: { requests: { cpu: 100m, memory: 512Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent
+  namespace: token-exchange
+spec:
+  selector: { app: agent }
+  ports:
+    - port: 8000
+      targetPort: 8000
+---
+# Registers the agent pods' IPs with the ALB behind CloudFront.
+apiVersion: eks.amazonaws.com/v1
+kind: TargetGroupBinding
+metadata:
+  name: agent-ui
+  namespace: token-exchange
+spec:
+  serviceRef: { name: agent, port: 8000 }
+  targetGroupARN: ${UI_TARGET_GROUP_ARN}
+  targetType: ip

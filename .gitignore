@@ -1,0 +1,22 @@
+# Local state and generated files
+.build/
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+.terraform.lock.hcl.bak
+kubeconfig
+*.kubeconfig
+
+# Tokens and credentials never belong in the repo
+*.token
+*.tok
+tokens*.json
+state*.json
+svid-*.jwt
+*.pem
+.env
+
+__pycache__/
+*.pyc
+.pytest_cache/
