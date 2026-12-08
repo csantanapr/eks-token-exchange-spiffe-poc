@@ -57,7 +57,8 @@ except Exception as exc:
     cause = root(exc)
     if isinstance(cause, httpx.HTTPStatusError):
         # The MCP client streams responses, so read the body with a plain request.
-        r = httpx.post(url, headers=headers or {}, json={})
+        sent = headers or ({"Authorization": f"Bearer {auth._current()}"} if auth else {})
+        r = httpx.post(url, headers=sent, json={})
         print(f"DENIED HTTP {cause.response.status_code}: {' '.join(r.text.split())[:90]}")
     elif "Timeout" in type(cause).__name__ or "ConnectError" in type(cause).__name__:
         print(f"DENIED connection: {type(cause).__name__}")
