@@ -9,8 +9,16 @@ if $TF output -json 2>/dev/null | grep -q cluster_name; then
   load_outputs
 
   step "Kubernetes objects (releases the load balancer targets first)"
-  if aws eks describe-cluster --name "$CLUSTER_NAME" --region "$AWS_REGION" >/dev/null 2>&1; then
-    aws eks update-kubeconfig --name "$CLUSTER_NAME" --region "$AWS_REGION" --kubeconfig "$KUBECONFIG" >/dev/null
+  STATUS=$(aws eks describe-cluster --name "$CLUSTER_NAME" --region "$AWS_REGION" \
+             --query cluster.status --output text 2>/dev/null || echo NONE)
+  if [ "$STATUS" = CREATING ]; then
+    # A deploy that stopped half way can leave the cluster still being created.
+    echo "cluster is still being created; waiting for it before deleting"
+    aws eks wait cluster-active --name "$CLUSTER_NAME" --region "$AWS_REGION" || true
+    STATUS=ACTIVE
+  fi
+  if [ "$STATUS" = ACTIVE ] && \
+     aws eks update-kubeconfig --name "$CLUSTER_NAME" --region "$AWS_REGION" --kubeconfig "$KUBECONFIG" >/dev/null; then
     kubectl delete namespace token-exchange --ignore-not-found --timeout=180s || true
   fi
 
