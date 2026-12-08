@@ -21,7 +21,7 @@ check() {
   local expect=$1 deploy=$2 mode=$3 url=${4:-} label=$5
   local result
   result=$(kubectl -n $NS exec "deploy/$deploy" -- \
-    python entrypoint.py python check_mcp.py "$mode" /tmp/user.token $url 2>/dev/null | tail -1)
+    python entrypoint.py python check_mcp.py "$mode" /tmp/user.token $url 2>/dev/null | tail -1) || true
   if [[ "$result" == "$expect"* ]]; then printf 'PASS  %-58s %s\n' "$label" "$result"
   else printf 'FAIL  %-58s expected %s, got: %s\n' "$label" "$expect" "$result"; FAIL=1; fi
 }

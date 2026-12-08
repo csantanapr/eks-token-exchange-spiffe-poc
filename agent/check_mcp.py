@@ -51,11 +51,12 @@ try:
     with MCPClient(lambda: streamablehttp_client(url, headers=headers, auth=auth, timeout=10)) as client:
         tools = [t.tool_name for t in client.list_tools_sync()]
         result = client.call_tool_sync("check-1", "lookup_order", {"order_id": "ORD-1001"})
-        print(f"ALLOWED tools={tools} lookup_order={result['status']}: {result['content'][0]['text'][:80]}")
+        text = " ".join(result["content"][0]["text"].split())
+        print(f"ALLOWED tools={tools} lookup_order={result['status']}: {text[:90]}")
 except Exception as exc:
     cause = root(exc)
     if isinstance(cause, httpx.HTTPStatusError):
-        print(f"DENIED HTTP {cause.response.status_code}: {cause.response.text[:80]}")
+        print(f"DENIED HTTP {cause.response.status_code}: {' '.join(cause.response.text.split())[:90]}")
     elif isinstance(cause, (httpx.TimeoutException, httpx.ConnectError)):
         print(f"DENIED connection: {type(cause).__name__}")
     elif "AccessDenied" in str(cause) or "Invalid actor token" in str(cause):
