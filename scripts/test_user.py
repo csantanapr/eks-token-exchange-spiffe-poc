@@ -11,6 +11,7 @@ import secrets
 import string
 
 import boto3
+from botocore.exceptions import ClientError
 
 p = argparse.ArgumentParser()
 p.add_argument("--outputs", required=True)
@@ -19,10 +20,20 @@ cognito = boto3.client("cognito-idp", region_name=out["region"])
 sm = boto3.client("secretsmanager", region_name=out["region"])
 pool, secret_id = out["user_pool_id"], f"{out['name']}/test-user"
 
-try:
-    cognito.admin_get_user(UserPoolId=pool, Username="alice")
+
+def user_exists():
+    try:
+        cognito.admin_get_user(UserPoolId=pool, Username="alice")
+        return True
+    except ClientError as e:
+        if e.response["Error"]["Code"] == "UserNotFoundException":
+            return False
+        raise
+
+
+if user_exists():
     print(f"Test user alice already exists; its password is in Secrets Manager as {secret_id}")
-except cognito.exceptions.UserNotFoundException:
+else:
     alphabet = string.ascii_letters + string.digits
     password = "".join(secrets.choice(alphabet) for _ in range(16)) + "Aa1"
     cognito.admin_create_user(UserPoolId=pool, Username="alice", MessageAction="SUPPRESS")

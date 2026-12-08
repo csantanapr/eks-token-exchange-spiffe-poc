@@ -29,11 +29,8 @@ left += [p["Arn"] for p in iam.list_workload_identity_providers().get("WorkloadI
          if p.get("ProviderName") == a.name]
 left += [r["Arn"] for page in iam.get_paginator("list_roles").paginate() for r in page["Roles"]
          if r["RoleName"].startswith(a.name + "-")]
-try:
-    s.client("eks").describe_cluster(name=a.name)
+if a.name in s.client("eks").list_clusters()["clusters"]:
     left.append(f"eks cluster {a.name}")
-except s.client("eks").exceptions.ResourceNotFoundException:
-    pass
 left += [p["Name"] for p in s.client("cognito-idp").list_user_pools(MaxResults=60)["UserPools"] if p["Name"] == a.name]
 left += [g["logGroupName"] for prefix in (f"/aws/lambda/{a.name}", f"/aws/eks/{a.name}/")
          for g in s.client("logs").describe_log_groups(logGroupNamePrefix=prefix)["logGroups"]]
