@@ -31,21 +31,55 @@ Optional settings: `AWS_REGION` (default `us-west-2`) and `NAME` (default `token
 `make deploy` ends like this:
 
 ```text
-SEE_DEPLOY_OUTPUT
+==> Test user
+Test user: alice   password: <generated>   (shown once; also in Secrets Manager as token-exchange-poc/test-user)
+
+Done in 24 min.
+  Chat UI:    https://<id>.cloudfront.net  (sign in as alice)
+  Smoke test: make test
+  Clean up:   make destroy
 ```
 
 Open the address, choose **Continue with AWS Cognito**, and sign in as `alice`.
 
 ## What you see
 
-SEE_SCREENSHOTS
+Real screenshots from `make test` and a browser session on the deployed stack. The browser address bar is not shown.
+
+![Amazon Cognito Managed Login sign-in page](docs/images/ui-01-managed-login.png)
+
+*Figure 4. Managed Login, reached from the chat UI's "Continue with AWS Cognito" button.*
+
+![Chat UI after alice signs in: "Signed in. Tools available through agentgateway: lookup_order, initiate_return"](docs/images/ui-02-signed-in.png)
+
+*Figure 5. After sign-in the agent exchanges alice's token and lists the tools agentgateway allows.*
+
+![Chat UI: alice asks for the status of order ORD-1001 and the agent answers "delivered", item Wireless Mouse, from the lookup_order tool](docs/images/ui-03-tool-answer.png)
+
+*Figure 6. Allowed: the answer comes from the `lookup_order` tool through agentgateway.*
+
+![Chat UI when the same agent runs under service account other-agent: "The MCP tools are not available to this agent: Client error '403 Forbidden'"](docs/images/ui-04-denied-other-pod.png)
+
+*Figure 7. Denied: the same image and the same user, but the pod runs under service account `other-agent`. Cognito issues a delegated token naming that pod, and agentgateway refuses it because `act.sub` is not the allowed SPIFFE ID. To reproduce, run `kubectl -n token-exchange set serviceaccount deployment/agent other-agent` with `KUBECONFIG=.build/kubeconfig`, then set it back to `customer-agent`.*
 
 ## Smoke test output
 
 `make test` signs in as alice through the Managed Login page in a headless browser and runs each case from inside the cluster. It then drives the chat UI through CloudFront. This is a real run, with IDs replaced by placeholders:
 
 ```text
-SEE_TEST_OUTPUT
+==> Signing in as alice through Managed Login (headless browser)
+signed in as alice through Managed Login; access token saved (not printed)
+==> Check matrix
+PASS  alice via the customer-agent pod (delegated token)         ALLOWED tools=['lookup_order', 'initiate_return'] lookup_order=success: { "status": "delivered", "item": "Wireless Mouse", "order_id": "ORD-1001" }
+PASS  alice's sign-in token sent without exchange                DENIED HTTP 403: authorization failed
+PASS  pod under service account other-agent                      DENIED HTTP 403: authorization failed
+PASS  exchanged token with no actor (no act claim)               DENIED HTTP 403: authorization failed
+PASS  no token                                                   DENIED HTTP 401: authentication failure: no bearer token found
+PASS  pod calls the MCP server directly                          DENIED connection: ConnectTimeout
+==> Chat UI through CloudFront
+UI: signed in as alice through Managed Login, asked 'What is the status of order ORD-1001?', answer contains 'delivered'
+PASS  chat UI answered with the tool result
+All checks passed.
 ```
 
 | Case | Refused by | Result |

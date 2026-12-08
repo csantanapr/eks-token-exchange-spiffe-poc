@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="drawio" type="device">
+  <diagram id="trust-chain" name="TrustChain">
+    <mxGraphModel dx="0" dy="0" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="2540" pageHeight="800" math="0" shadow="0" background="#ffffff">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- Hop icons -->
+        <mxCell id="i_eks" value="&lt;div style=&quot;line-height:28.80px&quot;&gt;Amazon EKS&lt;/div&gt;&lt;div style=&quot;line-height:27.20px&quot;&gt;&lt;i&gt;&lt;span style=&quot;color:#5F6B7A&quot;&gt;attests pod facts&lt;/span&gt;&lt;/i&gt;&lt;/div&gt;" style="sketch=0;points=[[0,0,0],[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0,0],[0,1,0],[0.25,1,0],[0.5,1,0],[0.75,1,0],[1,1,0],[0,0.25,0],[0,0.5,0],[0,0.75,0],[1,0.25,0],[1,0.5,0],[1,0.75,0]];outlineConnect=0;fillColor=#ED7100;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.eks;spacing=0;fontSize=24;fontColor=#232F3E;fontStyle=0;fontFamily=Arial,Helvetica,sans-serif;" vertex="1" parent="1">
+          <mxGeometry x="200" y="120" width="80" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="i_iam" value="&lt;div style=&quot;line-height:28.80px&quot;&gt;EKS workload identity&lt;/div&gt;&lt;div style=&quot;line-height:27.20px&quot;&gt;&lt;i&gt;&lt;span style=&quot;color:#5F6B7A&quot;&gt;(IAM for agents, preview)&lt;/span&gt;&lt;/i&gt;&lt;/div&gt;" style="sketch=0;points=[[0,0,0],[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0,0],[0,1,0],[0.25,1,0],[0.5,1,0],[0.75,1,0],[1,1,0],[0,0.25,0],[0,0.5,0],[0,0.75,0],[1,0.25,0],[1,0.5,0],[1,0.75,0]];outlineConnect=0;fillColor=#DD344C;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.identity_and_access_management;spacing=0;fontSize=24;fontColor=#232F3E;fontStyle=0;fontFamily=Arial,Helvetica,sans-serif;" vertex="1" parent="1">
+          <mxGeometry x="700" y="120" width="80" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="i_cognito" value="&lt;div style=&quot;line-height:28.80px&quot;&gt;Amazon Cognito&lt;/div&gt;&lt;div style=&quot;line-height:27.20px&quot;&gt;&lt;i&gt;&lt;span style=&quot;color:#5F6B7A&quot;&gt;OIDC IdP eks-workload&lt;/span&gt;&lt;/i&gt;&lt;/div&gt;" style="sketch=0;points=[[0,0,0],[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0,0],[0,1,0],[0.25,1,0],[0.5,1,0],[0.75,1,0],[1,1,0],[0,0.25,0],[0,0.5,0],[0,0.75,0],[1,0.25,0],[1,0.5,0],[1,0.75,0]];outlineConnect=0;fillColor=#DD344C;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.cognito;spacing=0;fontSize=24;fontColor=#232F3E;fontStyle=0;fontFamily=Arial,Helvetica,sans-serif;" vertex="1" parent="1">
+          <mxGeometry x="1200" y="120" width="80" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="i_gw" value="&lt;div style=&quot;line-height:28.80px&quot;&gt;agentgateway&lt;/div&gt;&lt;div style=&quot;line-height:27.20px&quot;&gt;&lt;i&gt;&lt;span style=&quot;color:#5F6B7A&quot;&gt;MCP proxy&lt;/span&gt;&lt;/i&gt;&lt;/div&gt;" style="sketch=0;outlineConnect=0;gradientColor=none;fillColor=#232F3D;strokeColor=none;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;aspect=fixed;pointerEvents=1;shape=mxgraph.aws4.generic_application;spacing=0;fontSize=24;fontColor=#232F3E;fontStyle=0;fontFamily=Arial,Helvetica,sans-serif;" vertex="1" parent="1">
+          <mxGeometry x="1700" y="120" width="80" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="i_mcp" value="&lt;div style=&quot;line-height:28.80px&quot;&gt;MCP server&lt;/div&gt;&lt;div style=&quot;line-height:27.20px&quot;&gt;&lt;i&gt;&lt;span style=&quot;color:#5F6B7A&quot;&gt;orders table&lt;/span&gt;&lt;/i&gt;&lt;/div&gt;" style="sketch=0;outlineConnect=0;gradientColor=none;fillColor=#232F3D;strokeColor=none;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;aspect=fixed;pointerEvents=1;shape=mxgraph.aws4.generic_application;spacing=0;fontSize=24;fontColor=#232F3E;fontStyle=0;fontFamily=Arial,Helvetica,sans-serif;" vertex="1" parent="1">
+          <mxGeometry x="2200" y="120" width="80" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- Trust arrows -->
+        <mxCell id="t12" value="attests pod facts" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#545B64;strokeWidth=2.5;dashed=0;endArrow=block;endFill=1;endSize=10;startArrow=none;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;fontSize=18;fontStyle=2;fontColor=#414D5C;fontFamily=Arial,Helvetica,sans-serif;labelBackgroundColor=none;" edge="1" parent="1" source="i_eks" target="i_iam">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="0" y="-15" as="offset" /></mxGeometry>
+        </mxCell>
+        <mxCell id="t23" value="issuer trusted (eks-workload)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#545B64;strokeWidth=2.5;dashed=0;endArrow=block;endFill=1;endSize=10;startArrow=none;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;fontSize=18;fontStyle=2;fontColor=#414D5C;fontFamily=Arial,Helvetica,sans-serif;labelBackgroundColor=none;" edge="1" parent="1" source="i_iam" target="i_cognito">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="0" y="-15" as="offset" /></mxGeometry>
+        </mxCell>
+        <mxCell id="t34" value="delegated token" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#545B64;strokeWidth=2.5;dashed=0;endArrow=block;endFill=1;endSize=10;startArrow=none;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;fontSize=18;fontStyle=2;fontColor=#414D5C;fontFamily=Arial,Helvetica,sans-serif;labelBackgroundColor=none;" edge="1" parent="1" source="i_cognito" target="i_gw">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="0" y="-15" as="offset" /></mxGeometry>
+        </mxCell>
+        <mxCell id="t45" value="forwards (authz pass)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#545B64;strokeWidth=2.5;dashed=0;endArrow=block;endFill=1;endSize=10;startArrow=none;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;fontSize=18;fontStyle=2;fontColor=#414D5C;fontFamily=Arial,Helvetica,sans-serif;labelBackgroundColor=none;" edge="1" parent="1" source="i_gw" target="i_mcp">
+          <mxGeometry relative="1" as="geometry"><mxPoint x="0" y="-15" as="offset" /></mxGeometry>
+        </mxCell>
+
+        <!-- Check boxes -->
+        <mxCell id="c_eks" value="&lt;b&gt;Amazon EKS&lt;/b&gt;&lt;br&gt;attests pod facts:&lt;br&gt;cluster + namespace token-exchange,&lt;br&gt;path .../ns/&amp;lt;namespace&amp;gt;/sa/&amp;lt;service account&amp;gt;" style="rounded=0;html=1;whiteSpace=wrap;strokeColor=#5F6B7A;fillColor=none;strokeWidth=2;dashed=0;verticalAlign=top;align=left;spacing=0;spacingLeft=12;spacingTop=10;fontSize=16;fontColor=#5F6B7A;fontFamily=Arial,Helvetica,sans-serif;" vertex="1" parent="1">
+          <mxGeometry x="10" y="300" width="460" height="190" as="geometry" />
+        </mxCell>
+        <mxCell id="c_iam" value="&lt;b&gt;EKS workload identity (IAM for agents, preview)&lt;/b&gt;&lt;br&gt;signs the JWT-SVID, aud cognito-actor&lt;br&gt;sub = spiffe://&amp;lt;trust-domain&amp;gt;/&lt;br&gt;&amp;lt;region&amp;gt;/eks/&amp;lt;cluster&amp;gt;/&lt;br&gt;ns/token-exchange/sa/customer-agent" style="rounded=0;html=1;whiteSpace=wrap;strokeColor=#5F6B7A;fillColor=none;strokeWidth=2;dashed=0;verticalAlign=top;align=left;spacing=0;spacingLeft=12;spacingTop=10;fontSize=16;fontColor=#5F6B7A;fontFamily=Arial,Helvetica,sans-serif;" vertex="1" parent="1">
+          <mxGeometry x="510" y="300" width="460" height="190" as="geometry" />
+        </mxCell>
+        <mxCell id="c_cognito" value="&lt;b&gt;Amazon Cognito&lt;/b&gt;&lt;br&gt;OIDC IdP eks-workload trusts the&lt;br&gt;IAM for agents issuer, then signs&lt;br&gt;the delegated token:&lt;br&gt;sub=alice, aud=mcp-gateway,&lt;br&gt;scope tools.call,&lt;br&gt;act.sub=SPIFFE ID, act.iss=issuer, groups" style="rounded=0;html=1;whiteSpace=wrap;strokeColor=#5F6B7A;fillColor=none;strokeWidth=2;dashed=0;verticalAlign=top;align=left;spacing=0;spacingLeft=12;spacingTop=10;fontSize=16;fontColor=#5F6B7A;fontFamily=Arial,Helvetica,sans-serif;" vertex="1" parent="1">
+          <mxGeometry x="1010" y="300" width="460" height="190" as="geometry" />
+        </mxCell>
+        <mxCell id="c_gw" value="&lt;b&gt;agentgateway&lt;/b&gt;&lt;br&gt;mcp-authn: Cognito sig/issuer via JWKS&lt;br&gt;(401 on fail)&lt;br&gt;mcp-delegation: aud=mcp-gateway,&lt;br&gt;scope tools.call, act.sub=SPIFFE ID,&lt;br&gt;act.iss=issuer (403 on fail)&lt;br&gt;mcp-tool-authz: lookup_order any user;&lt;br&gt;initiate_return for group support" style="rounded=0;html=1;whiteSpace=wrap;strokeColor=#5F6B7A;fillColor=none;strokeWidth=2;dashed=0;verticalAlign=top;align=left;spacing=0;spacingLeft=12;spacingTop=10;fontSize=16;fontColor=#5F6B7A;fontFamily=Arial,Helvetica,sans-serif;" vertex="1" parent="1">
+          <mxGeometry x="1510" y="300" width="460" height="190" as="geometry" />
+        </mxCell>
+        <mxCell id="c_mcp" value="&lt;b&gt;MCP server&lt;/b&gt;&lt;br&gt;reachable only from agentgateway&lt;br&gt;pods (Kubernetes NetworkPolicy)&lt;br&gt;reads the orders table (DynamoDB)&lt;br&gt;with its own Pod Identity role" style="rounded=0;html=1;whiteSpace=wrap;strokeColor=#5F6B7A;fillColor=none;strokeWidth=2;dashed=0;verticalAlign=top;align=left;spacing=0;spacingLeft=12;spacingTop=10;fontSize=16;fontColor=#5F6B7A;fontFamily=Arial,Helvetica,sans-serif;" vertex="1" parent="1">
+          <mxGeometry x="2010" y="300" width="460" height="190" as="geometry" />
+        </mxCell>
+
+        <!-- Denied panel -->
+        <mxCell id="denied" value="&lt;b&gt;Denied cases (measured)&lt;/b&gt;&lt;br&gt;alice's sign-in token sent without exchange &amp;#8594; 403&lt;br&gt;agent pod under another service account (other-agent, its own SPIFFE ID from the same provider) &amp;#8594; Cognito issues a token, but agentgateway returns 403 (act.sub mismatch)&lt;br&gt;exchanged token with no actor (no act claim) &amp;#8594; 403&lt;br&gt;no token &amp;#8594; 401 &amp;quot;no bearer token found&amp;quot;&lt;br&gt;not a JWT &amp;#8594; 401&lt;br&gt;a pod calling the MCP server Service directly &amp;#8594; connection times out (Kubernetes NetworkPolicy)&lt;br&gt;&lt;i&gt;Cognito accepts any SPIFFE ID the registered provider signs, so pinning the pod is the gateway's job.&lt;/i&gt;" style="rounded=0;html=1;whiteSpace=wrap;strokeColor=#DD344C;fillColor=none;strokeWidth=2;dashed=0;verticalAlign=top;align=left;spacing=0;spacingLeft=12;spacingTop=10;fontSize=16;fontColor=#5F6B7A;fontFamily=Arial,Helvetica,sans-serif;" vertex="1" parent="1">
+          <mxGeometry x="10" y="530" width="2460" height="190" as="geometry" />
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
