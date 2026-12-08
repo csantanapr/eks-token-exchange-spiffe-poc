@@ -10,7 +10,7 @@ python3 .agents/skills/aws-diagrams/scripts/export_png.py path/to/images/figure.
 ## Engines
 
 **The export container (reference).** A public image of draw.io desktop that exports headless:
-[rlespinasse/drawio-desktop-headless](https://github.com/rlespinasse/drawio-desktop-headless) (MIT),
+[rlespinasse/docker-drawio-desktop-headless](https://github.com/rlespinasse/docker-drawio-desktop-headless) (MIT),
 pinned by digest. Tag `v1.75.0` carries draw.io desktop 32.4.1 and renders
 `Arial,Helvetica,sans-serif` as Liberation Sans, as the committed PNGs were rendered. Use the
 full image, not the `minimal` variant, which ships fewer fonts.
