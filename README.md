@@ -93,11 +93,41 @@ All checks passed.
 
 ## How it works
 
-1. **Sign-in.** Alice signs in with the authorization code flow through Cognito Managed Login, on the chat UI's HTTPS address. The UI's app client is confidential, and its secret stays in AWS Secrets Manager. Her access token carries the scope `mcp-gateway/tools.call`, because token exchange can only keep scopes the original token already has.
+Three tokens are involved. Each step below shows the token it produces as a card of its decoded, scrubbed claims, with the stage that checks each highlighted claim. The same claims are in text form, with a claim-by-claim reference, in [`docs/tokens.md`](docs/tokens.md). `make show-tokens` prints them from your own deployment, with signatures cut and identifiers replaced by placeholders.
+
+1. **Sign-in.** Alice signs in with the authorization code flow through Cognito Managed Login, on the chat UI's HTTPS address. The UI's app client is confidential, and its secret stays in AWS Secrets Manager. Her access token carries the scope `mcp-gateway/tools.call`, because token exchange can only keep scopes the original token already has. Only the access token is used by the agent code; the ID token is issued to the chat UI's app client (its `aud`) and the agent never sends it anywhere.
+
+![Card of alice's decoded sign-in access token with callouts for iss, sub, scope, client_id, cognito:groups and exp, naming who sets each value and which stage checks it](docs/images/token-1-signin.png)
+
+*Figure 8. Token 1: alice's sign-in access token.*
 2. **The pod's identity.** The agent pod's Pod Identity association has workload identity enabled. The pod calls AWS STS `GetWebIdentityToken` (`TokenType=JWT_SVID`, `aud=cognito-actor`) and receives a JWT whose `sub` is its SPIFFE ID, `spiffe://<trust-domain>/<region>/eks/<cluster>/ns/token-exchange/sa/customer-agent`. Every call returns a new token, valid for 5 minutes.
+
+![Card of the pod's decoded JWT-SVID with callouts for iss, sub (the SPIFFE ID), aud and exp; EKS workload identity is in preview](docs/images/token-2-jwt-svid.png)
+
+*Figure 9. Token 2: the pod's JWT-SVID, the actor token.*
 3. **Exchange.** The agent calls Cognito `GetDerivedToken` with Alice's token as the subject, the JWT-SVID as the actor (`ActorTokenType=ID_TOKEN`, `ActorTokenProviderName=eks-workload`), the audience `mcp-gateway` and the scope `mcp-gateway/tools.call`. Cognito accepts the JWT-SVID because the workload identity provider's OIDC issuer is registered on the user pool as the identity provider `eks-workload`, and that identity provider is enabled on the exchanging app client. No Cognito user is needed for the pod.
-4. **Delegated token.** The token Cognito returns has `sub` = Alice, `aud` = `mcp-gateway`, `scope` = `mcp-gateway/tools.call`, and `act` = `{sub: <the pod's SPIFFE ID>, iss: <the workload identity issuer>, token_type: ...:id_token}`. A pre token generation Lambda trigger adds Alice's groups as `groups`, because an exchanged token has no `cognito:groups`. No refresh token is issued, and the token expires with Alice's token. The agent exchanges again shortly before then (`agent/token_exchange.py`, an `httpx.Auth` the MCP client applies to every request).
+4. **Delegated token.** The token Cognito returns has `sub` = Alice, `aud` = `mcp-gateway`, `scope` = `mcp-gateway/tools.call`, and `act` = `{sub: <the pod's SPIFFE ID>, iss: <the workload identity issuer>, token_type: ...:id_token}`. A pre token generation Lambda trigger adds Alice's groups as `groups`, because an exchanged token has no `cognito:groups`. No refresh token is issued, and the token expires with Alice's token. The agent exchanges again shortly before then (`agent/token_exchange.py`, an `httpx.Auth` the MCP client applies to every request). In the run shown here, the delegated token's `exp` is one second earlier than the sign-in token's.
+
+![Card of the decoded delegated token with callouts for aud, scope, act.sub, act.iss, groups, iss and exp, naming the check at agentgateway for each](docs/images/token-3-delegated.png)
+
+*Figure 10. Token 3: the delegated token that reaches the gateway.*
 5. **Gateway.** agentgateway validates the Cognito signature and issuer (`mcp-authn`). On the `/mcp` route it then requires `aud == mcp-gateway`, the tool scope, and `act.sub` equal to the `customer-agent` SPIFFE ID with `act.iss` equal to the workload identity issuer (`mcp-delegation`). Per tool, `lookup_order` is open to any signed-in user and `initiate_return` requires group `support` (`mcp-tool-authz`). See `k8s/policies/delegated-agent.yaml`.
+
+Figure 3 above shows the same checks along the path.
+
+**What is checked where.** Every row comes from the file named in the first column. The results are from `make test` unless a row says otherwise.
+
+| Stage (file) | Token inspected | Property checked | Expected | On mismatch |
+| --- | --- | --- | --- | --- |
+| Agent (`agent/token_exchange.py`) | delegated token | `exp` | exchange again 120 s (`TOKEN_REFRESH_SKEW_SECONDS`) before it expires | no refresh token exists, so it exchanges again |
+| Cognito token endpoint (`GetDerivedToken`) | sign-in access token | requested scope is one the token holds | `mcp-gateway/tools.call` | `InvalidParameterException: Requested scopes are not permitted for this subject token` (probe, not in `make test`) |
+| Cognito token endpoint | JWT-SVID | signature and issuer (the registered identity provider `eks-workload`), `aud` = `cognito-actor` | valid | `InvalidParameterException: Invalid actor token` (probe with another `aud`, not in `make test`) |
+| agentgateway JWT authentication (`mcp-authn`) | delegated token | signature (Cognito JWKS), `iss`, `exp`; `aud` only if the token has one | Cognito's user pool issuer | 401 (`make test`: no token gives `no bearer token found`) |
+| agentgateway authorization (`mcp-delegation`) | delegated token | `aud` | `mcp-gateway` | 403 (`make test`: sign-in token without exchange, which has no `aud`) |
+| `mcp-delegation` | delegated token | `scope` contains | `mcp-gateway/tools.call` | 403 (rule in the policy; not isolated by `make test`) |
+| `mcp-delegation` | delegated token | `act` present, `act.sub`, `act.iss` | the `customer-agent` SPIFFE ID, the workload identity issuer | 403 (`make test`: no actor, and a pod under service account `other-agent`) |
+| agentgateway tool authorization (`mcp-tool-authz`) | delegated token | `groups` | `lookup_order`: any user; `initiate_return`: group `support` | the tool call is not authorized (rule in the policy; not exercised by `make test`) |
+| MCP server NetworkPolicy (`k8s/policies/mcp-server-gateway-only.yaml`) | none (source pod) | caller is an agentgateway pod | only pods labelled `gateway.networking.k8s.io/gateway-name: agentgateway` in `agentgateway-system` | the connection times out (`make test`: pod calls the MCP server directly) |
 6. **MCP server.** It reads the orders table with its own Pod Identity role. `k8s/policies/mcp-server-gateway-only.yaml` admits only the agentgateway pods.
 
 Facts that shape the design:
@@ -111,14 +141,14 @@ Facts that shape the design:
 
 | Path | What it is |
 | --- | --- |
-| `Makefile` | `deploy`, `test`, `destroy`, `check` |
+| `Makefile` | `deploy`, `test`, `destroy`, `check`, `show-tokens` |
 | `agent/` | Chat UI (Chainlit) and Strands agent in one pod: `app.py`, `token_exchange.py` (JWT-SVID + `GetDerivedToken` + refresh), `entrypoint.py` (loads secrets from Secrets Manager), `check_mcp.py` (used by the smoke test), unit test |
 | `mcp-server/` | A minimal MCP server with `lookup_order` and `initiate_return`, backed by DynamoDB |
 | `terraform/` | VPC, EKS Auto Mode cluster, Cognito (pool, Managed Login, resource server, app client, group, Lambda trigger), IAM roles and Pod Identity associations, DynamoDB, ECR, Secrets Manager, and `modules/cloudfront-alb` (HTTPS front door) |
 | `scripts/workload_identity.py` | Creates and deletes what Terraform cannot yet: the IAM for agents provider and template, workload identity on the associations, the Cognito identity provider for the issuer, and the exchange app client |
 | `k8s/` | Namespace, agentgateway Gateway, MCP server, agent, and policies |
 | `scripts/` | `deploy.sh`, `test.sh`, `destroy.sh` (called by `make`), the browser steps, the leftover check and the scan |
-| `docs/images/` | Diagrams (`.drawio` source, `.png`, `.svg`) and screenshots |
+| `docs/` | `tokens.md` (every token's decoded claims), diagrams (`.drawio` source, `.png`, `.svg`) and screenshots |
 | `tools/diagrams/` | Diagram checker and exporter |
 | `id-jag/` | Notes on the Identity Assertion JWT Authorization Grant (ID-JAG) and what Cognito does with it |
 

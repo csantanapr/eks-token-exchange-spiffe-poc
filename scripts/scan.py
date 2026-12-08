@@ -16,6 +16,7 @@ PATTERNS = {
     "JWT": r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}",
     "private key": r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
     "GitHub token": r"\bgh[pousr]_[A-Za-z0-9]{30,}",
+    "UUID (a real user, token or event ID)": r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b",
     "12-digit account ID": r"(?<![\d.])\d{12}(?![\d.])",
     "Cognito user pool ID": r"\b[a-z]{2}-[a-z]+-\d_[A-Za-z0-9]{9}\b",
     "CloudFront domain": r"\b[a-z0-9]{13,14}\.cloudfront\.net\b",
@@ -25,7 +26,7 @@ PATTERNS = {
     "home path": r"/(local/)?home/[a-z]+/",
 }
 SKIP_DIRS = {".git", ".build", ".terraform", "__pycache__", ".pytest_cache", "node_modules"}
-SKIP_FILES = {"scan.py"}        # this file names the patterns
+SKIP_FILES = {"scan.py", "test_scrub_claims.py"}   # these two hold fake lookalike values on purpose
 BINARY = (".png", ".jpg", ".jpeg", ".gif", ".zip", ".ico")
 SAFE = {"12-digit account ID": {"111122223333", "123456789012"}}   # documentation placeholders
 
