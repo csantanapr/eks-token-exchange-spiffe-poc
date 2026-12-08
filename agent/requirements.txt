@@ -5,3 +5,6 @@ chainlit==2.12.0
 # exchange) first shipped in boto3 1.44.20.
 boto3>=1.44.20
 httpx
+# chainlit 2.12.0 imports traceloop-sdk, which needs opentelemetry-sdk's
+# LogExporter; it was removed in opentelemetry-sdk 1.39.
+opentelemetry-sdk<1.39

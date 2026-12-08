@@ -1,0 +1,145 @@
+# Right user, right pod: Amazon Cognito token exchange with EKS workload identity
+
+**What you get.** You get a working sample on Amazon EKS Auto Mode in which an MCP server can be reached only by the right user acting through the right pod. Alice signs in through Amazon Cognito Managed Login and chats with a [Strands Agents](https://github.com/strands-agents/sdk-python) agent. The agent never forwards Alice's token. Instead, it exchanges Alice's token at Cognito for a delegated token (OAuth 2.0 Token Exchange, RFC 8693). The delegated token is bound to the MCP gateway, carries only the tool scope, and names the agent's pod in an `act` claim. The pod proves which pod it is with a JWT-SVID from **EKS workload identity (IAM for agents), which is in preview**. [agentgateway](https://github.com/agentgateway/agentgateway) admits only that token, from only that pod, and a NetworkPolicy keeps the MCP server reachable only through the gateway.
+
+One command deploys it, one command tests it, and one command removes it.
+
+![Architecture: alice signs in through Amazon Cognito Managed Login; the agent pod on EKS Auto Mode gets a JWT-SVID from AWS STS through EKS workload identity (IAM for agents, preview), exchanges alice's token at Cognito, and calls agentgateway, which forwards allowed calls to the MCP server and its DynamoDB table](docs/images/architecture.png)
+
+*Figure 1. Architecture.*
+
+![Numbered sequence of the token flow: sign in, JWT-SVID, GetDerivedToken with the actor token, delegated token, gateway checks, tool call](docs/images/token-flow-sequence.png)
+
+*Figure 2. Token flow.*
+
+![Who trusts whom: EKS attests the pod, IAM for agents signs the JWT-SVID, Cognito trusts that issuer and signs the delegated token, agentgateway trusts Cognito and requires the act claim, the MCP server trusts only agentgateway; denied cases listed with their results](docs/images/trust-chain.png)
+
+*Figure 3. Who trusts whom, with the check at each step and the cases that are refused.*
+
+## Quick start
+
+```bash
+git clone https://github.com/csantanapr/eks-token-exchange-spiffe-poc.git
+cd eks-token-exchange-spiffe-poc
+make deploy    # about 25 minutes; prints the chat UI address and the test user's password
+make test      # smoke test: allowed and denied cases, then the chat UI; non-zero exit on a wrong outcome
+make destroy   # removes everything, then lists anything left (non-zero exit if so)
+```
+
+Optional settings: `AWS_REGION` (default `us-west-2`) and `NAME` (default `token-exchange-poc`, also the cluster name). For example: `NAME=demo1 AWS_REGION=us-east-1 make deploy`. Pass the same values to `make test` and `make destroy`.
+
+`make deploy` ends like this:
+
+```text
+SEE_DEPLOY_OUTPUT
+```
+
+Open the address, choose **Continue with AWS Cognito**, and sign in as `alice`.
+
+## What you see
+
+SEE_SCREENSHOTS
+
+## Smoke test output
+
+`make test` signs in as alice through the Managed Login page in a headless browser and runs each case from inside the cluster. It then drives the chat UI through CloudFront. This is a real run, with IDs replaced by placeholders:
+
+```text
+SEE_TEST_OUTPUT
+```
+
+| Case | Refused by | Result |
+| --- | --- | --- |
+| alice through the `customer-agent` pod, with the delegated token | - | tools listed, `lookup_order` answers |
+| alice's sign-in token sent without exchange | agentgateway `mcp-delegation` | 403 |
+| the same code in a pod under service account `other-agent` | agentgateway: `act.sub` is a different SPIFFE ID | 403 |
+| an exchanged token without an actor (no `act` claim) | agentgateway `mcp-delegation` | 403 |
+| no token | agentgateway `mcp-authn` | 401 `no bearer token found` |
+| a pod calling the MCP server's Service directly | NetworkPolicy | connection times out |
+
+## How it works
+
+1. **Sign-in.** Alice signs in with the authorization code flow through Cognito Managed Login, on the chat UI's HTTPS address. The UI's app client is confidential, and its secret stays in AWS Secrets Manager. Her access token carries the scope `mcp-gateway/tools.call`, because token exchange can only keep scopes the original token already has.
+2. **The pod's identity.** The agent pod's Pod Identity association has workload identity enabled. The pod calls AWS STS `GetWebIdentityToken` (`TokenType=JWT_SVID`, `aud=cognito-actor`) and receives a JWT whose `sub` is its SPIFFE ID, `spiffe://<trust-domain>/<region>/eks/<cluster>/ns/token-exchange/sa/customer-agent`. Every call returns a new token, valid for 5 minutes.
+3. **Exchange.** The agent calls Cognito `GetDerivedToken` with Alice's token as the subject, the JWT-SVID as the actor (`ActorTokenType=ID_TOKEN`, `ActorTokenProviderName=eks-workload`), the audience `mcp-gateway` and the scope `mcp-gateway/tools.call`. Cognito accepts the JWT-SVID because the workload identity provider's OIDC issuer is registered on the user pool as the identity provider `eks-workload`, and that identity provider is enabled on the exchanging app client. No Cognito user is needed for the pod.
+4. **Delegated token.** The token Cognito returns has `sub` = Alice, `aud` = `mcp-gateway`, `scope` = `mcp-gateway/tools.call`, and `act` = `{sub: <the pod's SPIFFE ID>, iss: <the workload identity issuer>, token_type: ...:id_token}`. A pre token generation Lambda trigger adds Alice's groups as `groups`, because an exchanged token has no `cognito:groups`. No refresh token is issued, and the token expires with Alice's token. The agent exchanges again shortly before then (`agent/token_exchange.py`, an `httpx.Auth` the MCP client applies to every request).
+5. **Gateway.** agentgateway validates the Cognito signature and issuer (`mcp-authn`). On the `/mcp` route it then requires `aud == mcp-gateway`, the tool scope, and `act.sub` equal to the `customer-agent` SPIFFE ID with `act.iss` equal to the workload identity issuer (`mcp-delegation`). Per tool, `lookup_order` is open to any signed-in user and `initiate_return` requires group `support` (`mcp-tool-authz`). See `k8s/policies/delegated-agent.yaml`.
+6. **MCP server.** It reads the orders table with its own Pod Identity role. `k8s/policies/mcp-server-gateway-only.yaml` admits only the agentgateway pods.
+
+Facts that shape the design:
+
+- **The agent does the exchange.** Only the agent holds both inputs: Alice's token and its own JWT-SVID. Alice's sign-in token never reaches the gateway, and the gateway trusts one issuer, Cognito.
+- **Cognito accepts any SPIFFE ID the registered provider signs.** It does not pin which pod acts. Pinning the pod is the gateway's `act.sub` check, which is why the `other-agent` case gets a delegated token from Cognito and a 403 from agentgateway.
+- **agentgateway's `audiences` check is skipped for a token with no `aud` claim**, and a Cognito sign-in access token has none. `mcp-delegation` therefore checks `jwt.aud` itself.
+- **The MCP protected-resource metadata of agentgateway (`backend.mcp.authentication`) is not used.** It would point MCP clients at Cognito to get a plain user token, which this design refuses on purpose. Only the agent's delegated token is accepted.
+
+## Repository layout
+
+| Path | What it is |
+| --- | --- |
+| `Makefile` | `deploy`, `test`, `destroy`, `check` |
+| `agent/` | Chat UI (Chainlit) and Strands agent in one pod: `app.py`, `token_exchange.py` (JWT-SVID + `GetDerivedToken` + refresh), `entrypoint.py` (loads secrets from Secrets Manager), `check_mcp.py` (used by the smoke test), unit test |
+| `mcp-server/` | A minimal MCP server with `lookup_order` and `initiate_return`, backed by DynamoDB |
+| `terraform/` | VPC, EKS Auto Mode cluster, Cognito (pool, Managed Login, resource server, app client, group, Lambda trigger), IAM roles and Pod Identity associations, DynamoDB, ECR, Secrets Manager, and `modules/cloudfront-alb` (HTTPS front door) |
+| `scripts/workload_identity.py` | Creates and deletes what Terraform cannot yet: the IAM for agents provider and template, workload identity on the associations, the Cognito identity provider for the issuer, and the exchange app client |
+| `k8s/` | Namespace, agentgateway Gateway, MCP server, agent, and policies |
+| `scripts/` | `deploy.sh`, `test.sh`, `destroy.sh` (called by `make`), the browser steps, the leftover check and the scan |
+| `docs/images/` | Diagrams (`.drawio` source, `.png`, `.svg`) and screenshots |
+| `tools/diagrams/` | Diagram checker and exporter |
+| `id-jag/` | Notes on the Identity Assertion JWT Authorization Grant (ID-JAG) and what Cognito does with it |
+
+## Prerequisites
+
+- An AWS account and credentials that can create the resources above (for example, administrator access in a test account).
+- Tools: AWS CLI v2, Terraform 1.9 or later, kubectl 1.34 or later, Helm 3.8 or later (for OCI charts), Docker or Finch with `linux/amd64` builds, Python 3.10 or later with `venv`, `make` and `bash`. `make test` installs Playwright and Chromium into `.build/venv`.
+- **Amazon Cognito Essentials (or Plus) feature plan.** Token exchange needs it, and the user pool is created on Essentials. It is charged per monthly active user.
+- **EKS workload identity (IAM for agents) is in preview.** It is available in all commercial AWS Regions except Middle East (Bahrain) `me-south-1` and Middle East (UAE) `me-central-1`. It needs the EKS Pod Identity agent with workload identity support: on EKS Auto Mode, the node AMI released on November 18, 2026 or later; on other nodes, the add-on version v1.5.0-eksbuild.3 or later. It is not supported with Nitro Sandboxes, so the pods here use the default runtime. Only JWT-SVIDs are used, so no AWS Private CA is needed.
+- If token exchange is not enabled for your account, `GetDerivedToken` returns `OperationNotEnabledException`.
+- Amazon Bedrock access to the model in `terraform/variables.tf` (`model_id`, default `us.anthropic.claude-haiku-4-5-20251001-v1:0`) in your Region.
+- Quotas: one VPC (the default limit is 5 per Region), one NAT gateway, one Elastic IP, one ALB and one CloudFront distribution.
+
+## Cost
+
+While it runs, the sample is billed for: the EKS cluster (per hour), EKS Auto Mode nodes (EC2 plus the Auto Mode management fee), one NAT gateway, one ALB, CloudFront requests and data transfer, the Cognito Essentials plan (per monthly active user), Lambda and DynamoDB requests (on demand), ECR storage, Secrets Manager secrets, CloudWatch Logs, and Bedrock model calls. Run `make destroy` when you are done.
+
+## HTTPS address
+
+The chat UI is served at `https://<id>.cloudfront.net`, the default domain of a CloudFront distribution. The distribution forwards to an ALB with caching off, and all headers, cookies and query strings pass through, which websockets and OAuth sign-in need. The ALB's security group admits only CloudFront's origin-facing addresses (the managed prefix list `com.amazonaws.global.cloudfront.origin-facing`). The leg from CloudFront to the ALB is HTTP inside AWS.
+
+To use your own domain, add an ACM certificate in `us-east-1` and a Route 53 alias record. Set them as `aliases` and `viewer_certificate.acm_certificate_arn` in `terraform/modules/cloudfront-alb/main.tf`, then add the new URL to the app client's callback and logout URLs in `terraform/cognito.tf`.
+
+## Security notes
+
+- **Client secrets live in AWS Secrets Manager.** The chat UI's client secret is `<name>/web-client` (written by Terraform) and the agent's exchange client secret is `<name>/exchange-client` (written by `scripts/workload_identity.py`). The agent pod reads them at start with its Pod Identity role (`agent/entrypoint.py`). They are not in the images, the manifests or Kubernetes Secrets, and the scripts never print them. Terraform state holds the chat UI's client secret, so keep the state private (for example, an encrypted S3 backend).
+- The test user's password is random, printed once by `make deploy`, and kept in Secrets Manager as `<name>/test-user` for `make test`.
+- The exchange client also allows impersonation (an exchange without an actor). That is only so the smoke test can show the gateway refusing such a token. Remove `ALLOW_TOKEN_EXCHANGE_IMPERSONATION` in `scripts/workload_identity.py` outside a demo.
+- `make test` gets alice's token with the authorization code flow, PKCE and `state`, redirecting to a loopback address (RFC 8252) in a headless browser on your machine. The token is written to `.build/alice.token` (mode 0600), copied into the agent pods' `/tmp` over stdin, and deleted at the end.
+- Every resource is tagged `sample=<name>` and `auto-delete=no`. Change or drop `auto-delete` with the Terraform variable `tags`.
+
+## Clean up
+
+```bash
+make destroy
+```
+
+It deletes the Kubernetes namespace (which releases the ALB targets), then the workload identity provider and template, the Cognito identity provider, the exchange client and the scripts' secrets. Then it runs `terraform destroy` (CloudFront, ALB, cluster, VPC, Cognito, Lambda and its log group, roles, DynamoDB, ECR with its images) and finally `scripts/leftovers.py`, which exits non-zero if anything tagged `sample=<name>`, or named after the sample, is still there. It is safe to run again.
+
+## ID-JAG
+
+The Identity Assertion JWT Authorization Grant ([draft-ietf-oauth-identity-assertion-authz-grant](https://datatracker.ietf.org/doc/draft-ietf-oauth-identity-assertion-authz-grant/)) is a related Internet-Draft. An IdP issues an ID-JAG by token exchange, and the client redeems it at the downstream authorization server with the RFC 7523 JWT bearer grant. Amazon Cognito supports neither half. These are the measured responses:
+
+```text
+GetDerivedToken RequestedTokenType=urn:ietf:params:oauth:token-type:id-jag
+  InvalidParameterException: 1 validation error detected: Value 'urn:ietf:params:oauth:token-type:id-jag'
+  at 'requestedTokenType' failed to satisfy constraint: Member must satisfy enum value set: [ID_TOKEN, ACCESS_TOKEN]
+POST /oauth2/token grant_type=urn:ietf:params:oauth:grant-type:token-exchange ... requested_token_type=urn:ietf:params:oauth:token-type:id-jag
+  400 {"error":"invalid_request","error_description":"Unsupported token type: urn:ietf:params:oauth:token-type:id-jag"}
+POST /oauth2/token grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer assertion=<ID token>
+  400 {"error":"unsupported_grant_type"}
+```
+
+This sample uses Cognito's own delegated access token, which is audience-bound, down-scoped and carries `act`. It is not an ID-JAG. See [`id-jag/`](id-jag/) for more.
+
+## License
+
+MIT-0. See [LICENSE](LICENSE).

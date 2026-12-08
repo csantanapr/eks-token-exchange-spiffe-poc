@@ -1,0 +1,67 @@
+# Identity Assertion JWT Authorization Grant (ID-JAG) — research notes
+
+**Status: this is an IETF Internet-Draft and a work in progress; anything below may change before it becomes an RFC.** These notes read **draft-ietf-oauth-identity-assertion-authz-grant-06**, published 31 October 2026 (expires 4 May 2027; authors Parecki/Okta, McGuinness, Campbell/Ping Identity; OAuth working group). Source: https://datatracker.ietf.org/doc/draft-ietf-oauth-identity-assertion-authz-grant/
+
+## 1. What it is, and why it combines two standards
+(Abstract, §1, §3) An ID-JAG lets one application obtain an access token for a third-party API by coordinating through an identity provider (IdP) that the resource's authorization server already trusts for single sign-on. The pattern is informally called Cross-App Access (XAA).
+
+It profiles "Identity Chaining Across Trust Domains" (draft-ietf-oauth-identity-chaining), which combines two existing standards (§1):
+- **RFC 8693 (OAuth 2.0 Token Exchange)** at the IdP — the client exchanges the user's identity assertion for the ID-JAG (§4.3).
+- **RFC 7523 (JWT bearer authorization grant)** at the resource's authorization server — the client redeems the ID-JAG for an access token (§3, §4.4). Per §3, "The Identity Assertion JWT Authorization Grant (ID-JAG) is a profile of the JWT Authorization Grant [RFC7523]."
+
+Unlike RFC 9068 (where the IdP issues the access token directly), the resource authorization server stays the issuer of its own access tokens and applies local policy (§1).
+
+## 2. The four-step flow (§4.1)
+1. **SSO** (§4.2): the client signs the user in at the IdP and holds an identity assertion (OIDC ID Token or SAML assertion), optionally a refresh token.
+2. **Token exchange at the IdP** (§4.3). POST to the IdP token endpoint:
+   - `grant_type=urn:ietf:params:oauth:grant-type:token-exchange`
+   - `requested_token_type=urn:ietf:params:oauth:token-type:id-jag`
+   - `subject_token=<ID token / SAML / refresh token>`, `subject_token_type` (`id_token` | `saml2` | `refresh_token`)
+   - `audience=<resource authorization server's issuer>` (exactly one allowed)
+   - `resource=<protected resource>` (RFC 8707), `scope`
+
+   Response (§4.3.4): `issued_token_type=urn:ietf:params:oauth:token-type:id-jag`, `token_type=N_A` (not an OAuth access token), the ID-JAG JWT in `access_token`, plus `expires_in` and `scope`.
+
+   ID-JAG claims (§3.1): required `iss`, `sub`, `aud` (= resource AS issuer), `client_id` (the client's id at the resource AS), `jti`, `exp`, `iat`; optional `resource`, `scope`, `authorization_details`, `act`, `tenant`, `aud_tenant`, `aud_sub`, `email`, `auth_time`, `acr`, `amr`. The JWT header `typ` **MUST be `oauth-id-jag+jwt`**. RS256 is mandatory to implement; resource servers SHOULD also support ES256.
+3. **Access-token request at the resource AS** (§4.4): POST `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer`, `assertion=<ID-JAG>`, with client authentication. The server validates `typ`/`iss`/`aud`/`client_id`/signature and returns a Bearer access token (§4.4.2).
+4. **Call the resource** (§4.1 step 4) with that access token.
+
+**actor_token / act (quoted exactly).** The draft mentions both but deliberately leaves them undefined. Request parameters (§4.3): `actor_token` OPTIONAL, `actor_token_type` REQUIRED when present, then: "This specification does not define normative processing requirements for actor_token or whether an act claim is included in the issued ID-JAG. Future profiles or extensions MAY define how actor_token is validated, how it influences policy evaluation, and whether it results in an act claim in the issued ID-JAG." Processing rules (§4.3.3): "If an actor_token is present, any processing of it is outside the scope of this specification." The claim (§3.1): "act: OPTIONAL - Actor claim as defined in Section 4.1 of [RFC8693]. When present, this claim identifies the actor that is acting on behalf of the subject (sub)." §9.10 ("Actor Delegation Extensions") leaves actor handling to future profiles and adds: "The authenticated client identity is also not a substitute for actor identity."
+
+## 3. Current support
+- **Okta — Cross App Access (XAA)** [product docs]: Okta issues and validates ID-JAGs and documents the requesting-app, resource-app, and external-IdP flows. https://developer.okta.com/docs/concepts/xaa/
+- **Microsoft Entra ID** [product docs]: Entra Agent ID states "Identity Assertion JWT Authorization Grant (ID-JAG) enables delegated authorization across applications." https://learn.microsoft.com/en-us/entra/agent-id/understand-agent-sso-provisioning-authorization
+- **Ping — PingFederate 13.1 (June 2026)** [product docs]: the release notes state it "supports Identity Assertion JWT Authorization Grant (ID-JAG) token exchange," configurable as issuer (SP connections for OAuth token exchange) and as receiver. https://docs.pingidentity.com/pingfederate/13.1/release_notes/pf_release_notes_131.html
+- **Auth0** [product docs]: Auth0 acts as a Requesting App that "obtains an ID-JAG from the enterprise IdP and exchanges it for an access token from the Resource App"; Resource App XAA is in Early Access. https://auth0.com/docs/ai-agents-mcp/cross-app-access/requesting-app
+- **Keycloak** [product docs]: experimental `identity-assertion-jwt` feature (26.x). Receiver side implemented; issuer side marked "Not Yet Implemented" (TBD). Guide is based on draft-01. https://www.keycloak.org/securing-apps/identity-assertion-jwt-authorization-grant
+- **MCP specification** [product docs]: the Enterprise-Managed Authorization extension (`io.modelcontextprotocol/enterprise-managed-authorization`) builds on ID-JAG — the client requests an ID-JAG via RFC 8693 token exchange (`requested_token_type=...:id-jag`, `audience`, `resource`) and redeems it with grant type `jwt-bearer`. https://modelcontextprotocol.io/extensions/auth/enterprise-managed-authorization
+- **agentgateway** [product docs/source]: in the open-source repo, native ID-JAG support is tracked in issue #2029 ("Support OAuth Identity Assertion Authorization Grant (Cross App Access / ID-JAG)"), which is **Closed** (read live). The Solo.io "Enterprise for agentgateway" distribution documents a `crossAppAccess` backend-authentication method implementing ID-JAG. https://github.com/agentgateway/agentgateway/issues/2029 ; https://docs.solo.io/agentgateway/standalone/latest/documentation/configuration/security/backend-authn/token-exchange/cross-app-access/
+
+## 4. Amazon Cognito (tested)
+
+```
+Measured on Amazon Cognito user pools (Essentials plan), December 2026:
+
+GetDerivedToken RequestedTokenType=urn:ietf:params:oauth:token-type:id-jag
+  InvalidParameterException: 1 validation error detected: Value 'urn:ietf:params:oauth:token-type:id-jag'
+  at 'requestedTokenType' failed to satisfy constraint: Member must satisfy enum value set: [ID_TOKEN, ACCESS_TOKEN]
+POST /oauth2/token grant_type=urn:ietf:params:oauth:grant-type:token-exchange,
+  subject_token=<ID token>, subject_token_type=urn:ietf:params:oauth:token-type:id_token,
+  requested_token_type=urn:ietf:params:oauth:token-type:id-jag, resource=mcp-gateway
+  400 {"error":"invalid_request","error_description":"Unsupported token type: urn:ietf:params:oauth:token-type:id-jag"}
+POST /oauth2/token grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer, assertion=<Cognito ID token>
+  400 {"error":"unsupported_grant_type"}
+```
+
+Cognito can neither issue an ID-JAG nor redeem one. Its GetDerivedToken API issues standard access or ID tokens (RequestedTokenType ACCESS_TOKEN | ID_TOKEN), and a delegated token carries an act claim when an actor token is sent. See https://docs.aws.amazon.com/cognito-user-identity-pools/latest/APIReference/API_GetDerivedToken.html
+
+## 5. How this relates to the sample in this repository
+The sample uses Cognito's delegated access token (audience-bound, down-scoped, with an `act` claim naming the pod's SPIFFE ID). That plays a similar role to an ID-JAG plus the resource's local access token — the IdP vouches for a scoped, delegated identity used to reach a downstream API — but it is not an ID-JAG: it is a standard OAuth access token, not an `oauth-id-jag+jwt` grant redeemed through the RFC 7523 `jwt-bearer` step. No ID-JAG sample is included.
+Sample: not included, because no IdP that can be run locally issues ID-JAGs today (Keycloak implements only the receiving side; the others listed above were not found to support it), and Amazon Cognito supports neither half (measured above). A stand-in issuer would only illustrate the protocol, not a product capability.
+
+## 6. Can a self-hostable open-source IdP issue ID-JAGs today?
+No off-the-shelf open-source IdP issues ID-JAGs today.
+- **Keycloak** 26.x (experimental `identity-assertion-jwt` feature): implements only the receiver/consumer side; the issuer side is "Not Yet Implemented" (TBD) per its own guide, with issuance still in progress (keycloak/keycloak issue #48818). https://www.keycloak.org/securing-apps/identity-assertion-jwt-authorization-grant
+- **Ory Hydra, Zitadel, Authentik, node-oidc-provider**: not found.
+
+Because the only self-hostable option implements the consumer side, a fully local ID-JAG *issuer* sample is not feasible off-the-shelf today.
