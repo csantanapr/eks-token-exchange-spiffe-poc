@@ -150,7 +150,7 @@ Facts that shape the design:
 | `scripts/` | `deploy.sh`, `test.sh`, `destroy.sh` (called by `make`), the browser steps, the leftover check and the scan |
 | `docs/` | `tokens.md` (every token's decoded claims), diagrams (`.drawio` source, `.png`, `.svg`) and screenshots |
 | `tools/diagrams/` | Diagram checker and exporter |
-| `id-jag/` | Notes on the Identity Assertion JWT Authorization Grant (ID-JAG) and what Cognito does with it |
+| `id-jag/` | A second sample that runs the Identity Assertion JWT Authorization Grant (ID-JAG) with Cognito sign-in and Athenz, plus research notes |
 
 ## Prerequisites
 
@@ -202,7 +202,7 @@ POST /oauth2/token grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer assert
   400 {"error":"unsupported_grant_type"}
 ```
 
-This sample uses Cognito's own delegated access token, which is audience-bound, down-scoped and carries `act`. It is not an ID-JAG. See [`id-jag/`](id-jag/) for more.
+This sample uses Cognito's own delegated access token, which is audience-bound, down-scoped and carries `act`. It is not an ID-JAG. For a sample that runs a real ID-JAG flow (Athenz issues and redeems it), see [`id-jag/`](id-jag/).
 
 ## License
 

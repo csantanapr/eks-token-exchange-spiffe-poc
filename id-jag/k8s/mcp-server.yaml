@@ -1,0 +1,91 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcp-server
+  namespace: idjag
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: mcp-server }
+  template:
+    metadata:
+      labels: { app: mcp-server }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: mcp-server
+          image: public.ecr.aws/docker/library/python:3.12-slim
+          command: ["/bin/sh", "-c"]
+          args:
+            - pip install --quiet --no-cache-dir --target /tmp/pkgs -r /app/requirements.txt && PYTHONPATH=/tmp/pkgs python /app/server.py
+          env: [{ name: HOME, value: /tmp }]
+          ports: [{ containerPort: 8080 }]
+          readinessProbe: { tcpSocket: { port: 8080 }, initialDelaySeconds: 20, periodSeconds: 5 }
+          resources: { requests: { cpu: 100m, memory: 256Mi } }
+          volumeMounts: [{ name: app, mountPath: /app, readOnly: true }]
+      volumes:
+        - name: app
+          configMap: { name: app }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mcp-server
+  namespace: idjag
+spec:
+  selector: { app: mcp-server }
+  ports:
+    - port: 8080
+      targetPort: 8080
+      appProtocol: agentgateway.dev/mcp # agentgateway speaks MCP to this Service
+---
+# agentgateway's view of the MCP server, and the /mcp route to it.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata:
+  name: mcp-backend
+  namespace: idjag
+spec:
+  mcp:
+    targets:
+      - name: orders
+        static:
+          backendRef: { name: mcp-server }
+          port: 8080
+          protocol: StreamableHTTP
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: mcp
+  namespace: idjag
+spec:
+  parentRefs:
+    - name: agentgateway
+      namespace: agentgateway-system
+  rules:
+    - matches:
+        - path: { type: PathPrefix, value: /mcp }
+      backendRefs:
+        - name: mcp-backend
+          group: agentgateway.dev
+          kind: AgentgatewayBackend
+---
+# The MCP server trusts its callers, so only the agentgateway data plane may reach it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mcp-server-gateway-only
+  namespace: idjag
+spec:
+  podSelector:
+    matchLabels: { app: mcp-server }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: agentgateway-system }
+          podSelector:
+            matchLabels: { gateway.networking.k8s.io/gateway-name: agentgateway }
+      ports:
+        - { protocol: TCP, port: 8080 }
