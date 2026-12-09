@@ -1,0 +1,74 @@
+# The public face of Athenz ZTS: only the OpenID metadata and the signing keys.
+# CloudFront -> ALB -> this nginx -> ZTS (the hop to ZTS verifies the Athenz CA).
+# The token endpoint is not published; the agent reaches it inside the cluster.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: zts-public
+  namespace: athenz
+data:
+  nginx.conf: |
+    events {}
+    http {
+      access_log /dev/stdout;
+      proxy_ssl_verify on;
+      proxy_ssl_trusted_certificate /etc/nginx/ca/ca.crt;
+      proxy_ssl_name athenz-zts-server.athenz;
+      proxy_set_header Host athenz-zts-server.athenz;
+      server {
+        listen 8080;
+        location = / { return 200 "ok\n"; }
+        location = /zts/v1/.well-known/openid-configuration { proxy_pass https://athenz-zts-server.athenz:4443; }
+        location = /zts/v1/oauth2/keys { proxy_pass https://athenz-zts-server.athenz:4443/zts/v1/oauth2/keys?rfc=true; }
+        location / { return 404; }
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zts-public
+  namespace: athenz
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: zts-public }
+  template:
+    metadata:
+      labels: { app: zts-public }
+    spec:
+      containers:
+        - name: nginx
+          image: public.ecr.aws/docker/library/nginx:1.29-alpine
+          ports: [{ containerPort: 8080 }]
+          readinessProbe: { httpGet: { path: /, port: 8080 } }
+          volumeMounts:
+            - { name: conf, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf, readOnly: true }
+            - { name: ca, mountPath: /etc/nginx/ca, readOnly: true }
+      volumes:
+        - name: conf
+          configMap: { name: zts-public }
+        - name: ca
+          secret:
+            secretName: athenz-cacert
+            items: [{ key: ca.cert.pem, path: ca.crt }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: zts-public
+  namespace: athenz
+spec:
+  selector: { app: zts-public }
+  ports: [{ port: 8080, targetPort: 8080 }]
+---
+# Registers the nginx pod's IP with the ALB behind CloudFront.
+apiVersion: eks.amazonaws.com/v1
+kind: TargetGroupBinding
+metadata:
+  name: zts-public
+  namespace: athenz
+spec:
+  serviceRef: { name: zts-public, port: 8080 }
+  targetGroupARN: ${ISSUER_TARGET_GROUP_ARN}
+  targetType: ip

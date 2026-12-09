@@ -1,0 +1,36 @@
+# The agent: a pod with python and the Athenz service certificate (Secret
+# agent-athenz, made by scripts/athenz.sh). scripts/test.sh runs app/agent.py in it.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent
+  namespace: idjag
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: agent }
+  template:
+    metadata:
+      labels: { app: agent }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: agent
+          image: public.ecr.aws/docker/library/python:3.12-slim
+          command: ["/bin/sh", "-c"]
+          args:
+            - pip install --quiet --no-cache-dir --target /tmp/pkgs -r /app/requirements.txt && touch /tmp/ready && sleep infinity
+          env:
+            - { name: HOME, value: /tmp }
+            - { name: PYTHONPATH, value: /tmp/pkgs }
+            - { name: ISSUER_URL, value: "${ISSUER_URL}/zts/v1" }
+          readinessProbe: { exec: { command: [test, -f, /tmp/ready] }, initialDelaySeconds: 15, periodSeconds: 5 }
+          resources: { requests: { cpu: 100m, memory: 256Mi } }
+          volumeMounts:
+            - { name: app, mountPath: /app, readOnly: true }
+            - { name: athenz, mountPath: /athenz, readOnly: true }
+      volumes:
+        - name: app
+          configMap: { name: app }
+        - name: athenz
+          secret: { secretName: agent-athenz }

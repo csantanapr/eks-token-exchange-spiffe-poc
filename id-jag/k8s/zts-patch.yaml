@@ -1,0 +1,44 @@
+# Changes to the Athenz ZTS server deployment (strategic merge patch).
+#
+# build-cognito-provider uses the JDK that is already in the ZTS image:
+#   - it compiles the 38-line Cognito provider against the Athenz libraries in
+#     that same image, so no separate build or image registry is needed;
+#   - it builds a Java trust store from the JDK's public CAs plus the Athenz CA.
+#     ZTS must fetch Cognito's signing keys over public HTTPS, and the trust
+#     store the distribution generates holds only the Athenz CA.
+spec:
+  template:
+    spec:
+      volumes:
+        - name: provider-src
+          configMap:
+            name: cognito-provider-src
+        - name: providers-json
+          configMap:
+            name: zts-providers
+        - name: zts-trust
+          emptyDir: {}
+      initContainers:
+        - name: build-cognito-provider
+          image: ghcr.io/ctyano/athenz-zts-server:latest
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -e
+              mkdir /tmp/classes
+              javac -d /tmp/classes -cp '/opt/athenz/zts/lib/jars/*' /src/CognitoTokenExchangeProvider.java
+              jar cf /athenz/plugins/cognito-token-provider.jar -C /tmp/classes .
+              cp "$JAVA_HOME/lib/security/cacerts" /trust/truststore.jks
+              chmod u+w /trust/truststore.jks
+              keytool -importcert -noprompt -alias athenz-ca -file /athenz-ca/ca-certificates.crt \
+                -keystore /trust/truststore.jks -storepass changeit
+          volumeMounts:
+            - { name: provider-src, mountPath: /src, readOnly: true }
+            - { name: athenz-plugins, mountPath: /athenz/plugins }
+            - { name: zts-trust, mountPath: /trust }
+            - { name: athenz-cacert, mountPath: /athenz-ca/ca-certificates.crt, subPath: ca-certificates.crt, readOnly: true }
+      containers:
+        - name: athenz-zts-server
+          volumeMounts:
+            - { name: providers-json, mountPath: /opt/athenz/zts/conf/providers.json, subPath: providers.json, readOnly: true }
+            - { name: zts-trust, mountPath: /trust, readOnly: true }

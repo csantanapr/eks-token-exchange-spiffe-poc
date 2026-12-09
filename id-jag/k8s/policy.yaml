@@ -1,0 +1,52 @@
+# agentgateway accepts only the access token that Athenz issued when it redeemed
+# the ID-JAG.
+#
+#   jwt-authn    signature, issuer, audience and expiry (401). The signing keys
+#                come from the public issuer address, over HTTPS.
+#   mcp-authz    the token must carry the tools-caller role (403).
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata:
+  name: athenz-jwks
+  namespace: agentgateway-system
+spec:
+  static:
+    host: ${ISSUER_HOST}
+    port: 443
+  policies:
+    tls: {}
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: jwt-authn
+  namespace: agentgateway-system
+spec:
+  targetRefs:
+    - { kind: Gateway, name: agentgateway, group: gateway.networking.k8s.io }
+  traffic:
+    jwtAuthentication:
+      mode: Strict
+      providers:
+        - issuer: ${ISSUER_URL}/zts/v1
+          audiences: [idjag]
+          jwks:
+            remote:
+              backendRef:
+                { group: agentgateway.dev, kind: AgentgatewayBackend, name: athenz-jwks, namespace: agentgateway-system, port: 443 }
+              jwksPath: /zts/v1/oauth2/keys
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: mcp-authz
+  namespace: idjag
+spec:
+  targetRefs:
+    - { kind: HTTPRoute, name: mcp, group: gateway.networking.k8s.io }
+  traffic:
+    authorization:
+      action: Require
+      policy:
+        matchExpressions:
+          - 'has(jwt.scp) && "tools-caller" in jwt.scp'
