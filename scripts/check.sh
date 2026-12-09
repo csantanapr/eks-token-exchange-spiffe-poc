@@ -19,6 +19,11 @@ for f in "$ROOT"/docs/images/*.drawio; do
   python3 "$ROOT/tools/diagrams/check_drawio.py" "$f" || FAIL=1
 done
 
+step "Architecture sources name no pre token trigger"
+if grep -liE "lambda|pre.?token" "$ROOT"/docs/images/architecture.drawio "$ROOT"/docs/images/architecture.svg; then
+  echo "the architecture figure names a Lambda or a pre token trigger"; FAIL=1
+fi
+
 step "Secret and identifier scan (working tree)"
 "$PY" "$ROOT/scripts/scan.py" "$ROOT" || FAIL=1
 
