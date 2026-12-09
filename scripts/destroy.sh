@@ -27,7 +27,7 @@ if $TF output -json 2>/dev/null | grep -q cluster_name; then
 fi
 
 step "Secrets the scripts created"
-for id in "$NAME/exchange-client" "$NAME/test-user"; do
+for id in "$NAME/exchange-client" "$NAME/test-user" "$NAME/test-user-bob"; do
   aws secretsmanager delete-secret --region "$AWS_REGION" --secret-id "$id" \
     --force-delete-without-recovery >/dev/null 2>&1 || true
 done

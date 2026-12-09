@@ -7,8 +7,9 @@ For each user, the agent asks Amazon Cognito for a delegated token
   actor token   = this pod's JWT-SVID                (which workload is asking)
 
 Cognito returns an access token that is bound to the MCP gateway's resource
-server, carries only the tool scope, and has an `act` claim naming this pod's
-SPIFFE ID. The JWT-SVID comes from AWS STS GetWebIdentityToken, signed for the
+server, carries the tool scope and openid, and has an `act` claim naming this
+pod's SPIFFE ID. Because openid is among its scopes, it also carries the user's
+groups as cognito:groups. The JWT-SVID comes from AWS STS GetWebIdentityToken, signed for the
 pod by EKS workload identity (IAM for agents, preview).
 
 A token exchange issues no refresh token, so DelegatedTokenAuth exchanges again
@@ -32,6 +33,10 @@ ACTOR_AUDIENCE = os.environ.get("ACTOR_AUDIENCE", "cognito-actor")
 ACTOR_PROVIDER_NAME = os.environ.get("ACTOR_PROVIDER_NAME", "eks-workload")
 MCP_AUDIENCE = os.environ.get("MCP_AUDIENCE", "mcp-gateway")
 MCP_SCOPE = os.environ.get("MCP_SCOPE", f"{MCP_AUDIENCE}/tools.call")
+# openid in the issued scopes is what puts the user's groups on the delegated
+# token as cognito:groups. The exchange client can read only `sub`, so the token
+# gives no access to the user's other attributes at the userInfo endpoint.
+EXCHANGE_SCOPES = ["openid", MCP_SCOPE]
 # Exchange again this many seconds before the delegated token expires.
 REFRESH_SKEW = int(os.environ.get("TOKEN_REFRESH_SKEW_SECONDS", "120"))
 
@@ -47,11 +52,12 @@ def workload_token() -> str:
     return resp["WebIdentityToken"]
 
 
-def delegated_token(user_access_token: str, with_actor: bool = True) -> tuple[str, int]:
+def delegated_token(user_access_token: str, with_actor: bool = True, scopes: list[str] | None = None) -> tuple[str, int]:
     """Exchange the user's token for a delegated MCP token. Returns (token, expires_in).
 
     with_actor=False requests an exchange without an actor token (no `act`
-    claim). The check script uses it to show that the gateway refuses it.
+    claim; `scopes` replaces the requested scopes. The check script uses both to
+    show that the gateway refuses such tokens.
     """
     actor = {}
     if with_actor:
@@ -63,7 +69,7 @@ def delegated_token(user_access_token: str, with_actor: bool = True) -> tuple[st
         SubjectToken=user_access_token,
         SubjectTokenType="ACCESS_TOKEN",
         Audiences=[MCP_AUDIENCE],
-        Scopes=[MCP_SCOPE],
+        Scopes=scopes or EXCHANGE_SCOPES,
         **actor,
     )
     return resp["IssuedToken"], int(resp["ExpiresIn"])
