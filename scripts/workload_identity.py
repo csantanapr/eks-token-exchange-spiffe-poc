@@ -132,8 +132,14 @@ class Context:
             ExplicitAuthFlows=["ALLOW_TOKEN_EXCHANGE_DELEGATION", "ALLOW_TOKEN_EXCHANGE_IMPERSONATION",
                                "ALLOW_REFRESH_TOKEN_AUTH"],
             SupportedIdentityProviders=["COGNITO", IDP_NAME],
-            AllowedOAuthFlows=["client_credentials"], AllowedOAuthFlowsUserPoolClient=True,
-            AllowedOAuthScopes=["mcp-gateway/tools.call"])
+            # Cognito allows the openid scope only with a user flow (not client_credentials). The
+            # client is never used to sign anyone in, so its callback URL is a placeholder.
+            AllowedOAuthFlows=["code"], AllowedOAuthFlowsUserPoolClient=True,
+            CallbackURLs=["https://localhost/unused"],
+            AllowedOAuthScopes=["openid", "mcp-gateway/tools.call"],
+            # The only attribute this client can read. With openid in the delegated token,
+            # /oauth2/userInfo returns what the client can read, so keep it to `sub`.
+            ReadAttributes=["sub"])
         client_id = self.find_client()
         if client_id:
             self.cognito.update_user_pool_client(ClientId=client_id, **client)  # script-owned client

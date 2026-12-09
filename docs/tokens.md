@@ -40,9 +40,9 @@ The agent code uses only the access token. The ID token is issued to the chat UI
     "event_id": "<uuid>",
     "token_use": "access",
     "scope": "mcp-gateway/tools.call openid profile email",
-    "auth_time": 1796772033,
-    "exp": 1796775633,
-    "iat": 1796772034,
+    "auth_time": 1796777093,
+    "exp": 1796780693,
+    "iat": 1796777093,
     "jti": "<uuid>",
     "username": "alice"
   }
@@ -55,7 +55,7 @@ The agent code uses only the access token. The ID token is issued to the chat UI
 | `iss` | the user pool's issuer URL | Cognito |
 | `scope` | what the token may be exchanged for. A delegated token can only keep scopes listed here | the app client's allowed scopes and the request |
 | `client_id` | the chat UI's app client. A Cognito access token has no `aud` claim | Cognito |
-| `cognito:groups` | alice's groups. An exchanged token does not carry this claim (see `groups` below) | Cognito |
+| `cognito:groups` | alice's groups. The delegated token carries them too, because the exchange includes `openid` | Cognito |
 | `token_use` | `access` | Cognito |
 | `exp`, `iat`, `auth_time` | lifetime of the sign-in token, issue time and sign-in time | Cognito |
 
@@ -70,7 +70,7 @@ Checked by: the Cognito token endpoint at exchange (the requested scopes must be
     "alg": "RS256"
   },
   "payload": {
-    "at_hash": "-14kLl4YsBWH8XnUh3Qh0w",
+    "at_hash": "laANcmTL4U4xIcae2hPh_A",
     "sub": "alice-sub",
     "cognito:groups": [
       "support"
@@ -86,9 +86,9 @@ Checked by: the Cognito token endpoint at exchange (the requested scopes must be
     "acr": "urn:cognito:loa:1",
     "event_id": "<uuid>",
     "token_use": "id",
-    "auth_time": 1796772033,
-    "exp": 1796775633,
-    "iat": 1796772034,
+    "auth_time": 1796777093,
+    "exp": 1796780693,
+    "iat": 1796777093,
     "jti": "<uuid>",
     "email": "alice@example.com"
   }
@@ -112,8 +112,8 @@ Checked by: the Cognito token endpoint at exchange (the requested scopes must be
     "iss": "https://<issuer-id>.workloads.tokens.sts.global.api.aws",
     "sub": "spiffe://<trust-domain>/us-west-2/eks/token-exchange-poc/ns/token-exchange/sa/customer-agent",
     "aud": "cognito-actor",
-    "exp": 1796772340,
-    "iat": 1796772040,
+    "exp": 1796777397,
+    "iat": 1796777097,
     "jti": "<uuid>"
   }
 }
@@ -130,7 +130,7 @@ Checked by: the Cognito token endpoint (signature against the registered issuer,
 
 ## 3. The delegated token
 
-**Obtained:** `GetDerivedToken` with alice's access token as the subject, the JWT-SVID as the actor, audience `mcp-gateway` and scope `mcp-gateway/tools.call`.
+**Obtained:** `GetDerivedToken` with alice's access token as the subject, the JWT-SVID as the actor, audience `mcp-gateway` and scopes `openid` and `mcp-gateway/tools.call`.
 
 ```json
 {
@@ -140,13 +140,13 @@ Checked by: the Cognito token endpoint (signature against the registered issuer,
   },
   "payload": {
     "sub": "alice-sub",
+    "cognito:groups": [
+      "support"
+    ],
     "amr": [
       "pwd"
     ],
     "iss": "https://cognito-idp.us-west-2.amazonaws.com/us-west-2_EXAMPLE",
-    "groups": [
-      "support"
-    ],
     "version": 2,
     "client_id": "<exchange-client-id>",
     "origin_jti": "<uuid>",
@@ -158,29 +158,35 @@ Checked by: the Cognito token endpoint (signature against the registered issuer,
       "token_type": "urn:ietf:params:oauth:token-type:id_token"
     },
     "token_use": "access",
-    "scope": "mcp-gateway/tools.call",
-    "auth_time": 1796772039,
-    "exp": 1796775632,
-    "iat": 1796772040,
+    "scope": "mcp-gateway/tools.call openid",
+    "auth_time": 1796777097,
+    "exp": 1796780692,
+    "iat": 1796777097,
     "jti": "<uuid>",
     "username": "alice"
   },
-  "expires_in": 3593
+  "expires_in": 3595
 }
 ```
 
 | Claim | Meaning | Set by | Checked by |
 | --- | --- | --- | --- |
 | `aud` | `mcp-gateway`, the gateway this token is for | the exchange request | `mcp-delegation`: must equal `mcp-gateway` (403) |
-| `scope` | only the tool scope | the exchange request, limited to alice's scopes | `mcp-delegation`: must contain `mcp-gateway/tools.call` (403) |
+| `scope` | `openid` and the tool scope: only what the exchange asked for, limited to alice's scopes | the exchange request | `mcp-delegation`: must contain `mcp-gateway/tools.call` (403) |
 | `act.sub` | the pod's SPIFFE ID, copied from the JWT-SVID's `sub` | Cognito | `mcp-delegation`: must equal the allowed SPIFFE ID (403) |
 | `act.iss` | the workload identity issuer, copied from the JWT-SVID | Cognito | `mcp-delegation`: must equal the workload identity issuer (403) |
 | `act.token_type` | the type of the actor token | Cognito | - |
 | `sub`, `username` | alice | Cognito | - |
 | `iss` | the user pool's issuer URL | Cognito | `mcp-authn`: issuer and signature through the pool's JWKS (401) |
-| `groups` | alice's groups. An exchanged token has no `cognito:groups`, so a pre token generation Lambda adds this claim | `terraform/lambda/pre_token_exchange.py` | `mcp-tool-authz`: `initiate_return` needs `support` |
-| `client_id` | the exchange app client. Its secret stays in AWS Secrets Manager and is read by the agent pod at start | Cognito | - |
+| `cognito:groups` | alice's groups. Cognito puts them on the delegated token because its scopes include `openid` | Cognito | `mcp-tool-authz`: `initiate_return` needs `support` |
+| `client_id` | the exchange app client. Its secret stays in AWS Secrets Manager and is read by the agent pod at start. The client can read only the attribute `sub` | Cognito | - |
 | `exp`, `expires_in` | the token expires with the sign-in token (one second earlier in this run). No refresh token is issued | Cognito | the agent exchanges again 120 s before `exp` |
+
+**What the delegated token can read.** `openid` makes the token valid at the Cognito `/oauth2/userInfo` endpoint, which returns the attributes the app client can read. The exchange client's `read_attributes` is `["sub"]` (`scripts/workload_identity.py`). `make test` calls the endpoint with a delegated token from the agent pod and prints the names of the claims:
+
+```text
+USERINFO HTTP 200 claims=['sub', 'username']
+```
 
 ## Other credentials
 

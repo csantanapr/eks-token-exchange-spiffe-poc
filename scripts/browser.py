@@ -1,14 +1,14 @@
 """Browser steps for the smoke test, through the real Managed Login page (headless Chromium).
 
-  token        Sign in as alice with the authorization code flow (PKCE + state),
-               redirecting to a loopback address (RFC 8252), and save her access and ID
-               tokens to .build/alice.token and .build/alice.id_token (mode 0600).
-               The tokens are never printed.
+  token        Sign in as a test user (--user alice, the default, or bob) with the
+               authorization code flow (PKCE + state), redirecting to a loopback address
+               (RFC 8252), and save the access and ID tokens to .build/<user>.token and
+               .build/<user>.id_token (mode 0600). The tokens are never printed.
   ui           Open the chat UI on its CloudFront address, sign in as alice,
                ask about an order and require the tool's answer.
                --screenshots DIR saves the pages it passes through.
 
-Credentials come from Secrets Manager (<name>/test-user, <name>/web-client).
+Credentials come from Secrets Manager (<name>/test-user, <name>/test-user-bob, <name>/web-client).
 """
 
 import argparse
@@ -61,10 +61,10 @@ def get_token(out, user, web, browser, build):
                       data={"grant_type": "authorization_code", "code": params["code"][0],
                             "redirect_uri": REDIRECT, "code_verifier": verifier})
     resp.raise_for_status()
-    for name, key in (("alice.token", "access_token"), ("alice.id_token", "id_token")):
+    for name, key in ((f"{user['username']}.token", "access_token"), (f"{user['username']}.id_token", "id_token")):
         with open(os.open(os.path.join(build, name), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
             f.write(resp.json()[key])
-    print("signed in as alice through Managed Login; tokens saved (not printed)")
+    print(f"signed in as {user['username']} through Managed Login; tokens saved (not printed)")
 
 
 def ui_check(out, user, browser, shots, question, expect):
@@ -104,13 +104,14 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("action", choices=["token", "ui"])
     p.add_argument("--outputs", required=True)
+    p.add_argument("--user", choices=["alice", "bob"], default="alice")
     p.add_argument("--screenshots")
     p.add_argument("--question", default="What is the status of order ORD-1001?")
     p.add_argument("--expect", default="delivered")
     a = p.parse_args()
     out = {k: v["value"] for k, v in json.load(open(a.outputs)).items()}
     sm = boto3.client("secretsmanager", region_name=out["region"])
-    user = secret(sm, f"{out['name']}/test-user")
+    user = secret(sm, f"{out['name']}/test-user" + ("-bob" if a.user == "bob" else ""))
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         if a.action == "token":

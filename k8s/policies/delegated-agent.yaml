@@ -7,7 +7,7 @@
 #                    gateway, with the tool scope, acting for the allowed agent
 #                    pod's SPIFFE ID (403 otherwise).
 #   mcp-tool-authz   per tool: lookup_order for any user, initiate_return for
-#                    group `support` (the pre token trigger adds `groups`).
+#                    group `support` (the delegated token's cognito:groups claim).
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayBackend
 metadata:
@@ -72,4 +72,4 @@ spec:
         policy:
           matchExpressions:
             - 'mcp.tool.name == "lookup_order"'
-            - 'mcp.tool.name == "initiate_return" && has(jwt.groups) && "support" in jwt.groups'
+            - 'mcp.tool.name == "initiate_return" && "support" in jwt["cognito:groups"]'

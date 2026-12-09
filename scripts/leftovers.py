@@ -32,8 +32,8 @@ left += [r["Arn"] for page in iam.get_paginator("list_roles").paginate() for r i
 if a.name in s.client("eks").list_clusters()["clusters"]:
     left.append(f"eks cluster {a.name}")
 left += [p["Name"] for p in s.client("cognito-idp").list_user_pools(MaxResults=60)["UserPools"] if p["Name"] == a.name]
-left += [g["logGroupName"] for prefix in (f"/aws/lambda/{a.name}", f"/aws/eks/{a.name}/")
-         for g in s.client("logs").describe_log_groups(logGroupNamePrefix=prefix)["logGroups"]]
+left += [g["logGroupName"] for g in s.client("logs").describe_log_groups(
+    logGroupNamePrefix=f"/aws/eks/{a.name}/")["logGroups"]]
 left += [x["Name"] for x in s.client("secretsmanager").list_secrets(
     Filters=[{"Key": "name", "Values": [a.name + "/"]}])["SecretList"]]
 

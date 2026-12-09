@@ -33,6 +33,7 @@ Optional settings: `AWS_REGION` (default `us-west-2`) and `NAME` (default `token
 ```text
 ==> Test user
 Test user: alice   password: <generated>   (shown once; also in Secrets Manager as token-exchange-poc/test-user)
+Test user: bob (no group)   password in Secrets Manager as token-exchange-poc/test-user-bob
 
 Done in 14 min.
   Chat UI:    https://<id>.cloudfront.net  (sign in as alice)
@@ -64,18 +65,27 @@ Real screenshots from `make test` and a browser session on the deployed stack. T
 
 ## Smoke test output
 
-`make test` signs in as alice through the Managed Login page in a headless browser and runs each case from inside the cluster. It then drives the chat UI through CloudFront. This is a real run, with IDs replaced by placeholders:
+`make test` signs in as alice (group `support`) and bob (no group) through the Managed Login page in a headless browser and runs each case from inside the cluster. It then drives the chat UI through CloudFront. This is a real run, with IDs replaced by placeholders:
 
 ```text
-==> Signing in as alice through Managed Login (headless browser)
-signed in as alice through Managed Login; access token saved (not printed)
+==> Signing in as alice and bob through Managed Login (headless browser)
+signed in as alice through Managed Login; tokens saved (not printed)
+signed in as bob through Managed Login; tokens saved (not printed)
+
 ==> Check matrix
-PASS  alice via the customer-agent pod (delegated token)         ALLOWED tools=['lookup_order', 'initiate_return'] lookup_order=success: { "status": "delivered", "item": "Wireless Mouse", "order_id": "ORD-1001" }
+PASS  alice via the customer-agent pod (delegated token)         ALLOWED tools=['lookup_order', 'initiate_return'] lookup_order=success: { "item": "Wireless Mouse", "order_id": "ORD-1001", "status": "delivered" }
 PASS  alice's sign-in token sent without exchange                DENIED HTTP 403: authorization failed
 PASS  pod under service account other-agent                      DENIED HTTP 403: authorization failed
 PASS  exchanged token with no actor (no act claim)               DENIED HTTP 403: authorization failed
 PASS  no token                                                   DENIED HTTP 401: authentication failure: no bearer token found
 PASS  pod calls the MCP server directly                          DENIED connection: ConnectTimeout
+PASS  exchanged token without the tool scope (openid only)       DENIED HTTP 403: authorization failed
+
+==> Groups and attributes on the delegated token
+PASS  alice (group support) can initiate_return                  ALLOWED tools=['lookup_order', 'initiate_return'] initiate_return=success: { "order_id": "ORD-1001", "return_id": "RET-1001", "status": "approved", "reason": "damage
+PASS  bob (no group) cannot initiate_return                      DENIED initiate_return is not offered to this user, tools=['lookup_order']
+PASS  delegated token at userInfo (what the exchange client can read) USERINFO HTTP 200 claims=['sub', 'username']
+
 ==> Chat UI through CloudFront
 UI: signed in as alice through Managed Login, asked 'What is the status of order ORD-1001?', answer contains 'delivered'
 PASS  chat UI answered with the tool result
@@ -90,12 +100,14 @@ All checks passed.
 | an exchanged token without an actor (no `act` claim) | agentgateway `mcp-delegation` | 403 |
 | no token | agentgateway `mcp-authn` | 401 `no bearer token found` |
 | a pod calling the MCP server's Service directly | NetworkPolicy | connection times out |
+| an exchanged token without the tool scope (`openid` only) | agentgateway `mcp-delegation` | 403 |
+| `bob`, a user in no group, asking for `initiate_return` | agentgateway `mcp-tool-authz` | the tool is not offered; `alice` (group `support`) can call it |
 
 ## How it works
 
 Three tokens are involved. Each step below shows the token it produces as a card of its decoded, scrubbed claims, with the stage that checks each highlighted claim. The same claims are in text form, with a claim-by-claim reference, in [`docs/tokens.md`](docs/tokens.md). `make show-tokens` prints them from your own deployment, with signatures cut and identifiers replaced by placeholders.
 
-1. **Sign-in.** Alice signs in with the authorization code flow through Cognito Managed Login, on the chat UI's HTTPS address. The UI's app client is confidential, and its secret stays in AWS Secrets Manager. Her access token carries the scope `mcp-gateway/tools.call`, because token exchange can only keep scopes the original token already has. Only the access token is used by the agent code; the ID token is issued to the chat UI's app client (its `aud`) and the agent never sends it anywhere.
+1. **Sign-in.** Alice signs in with the authorization code flow through Cognito Managed Login, on the chat UI's HTTPS address. The UI's app client is confidential, and its secret stays in AWS Secrets Manager. Her access token carries the scopes `openid` and `mcp-gateway/tools.call`, because token exchange can only keep scopes the original token already has. Only the access token is used by the agent code; the ID token is issued to the chat UI's app client (its `aud`) and the agent never sends it anywhere.
 
 ![Card of alice's decoded sign-in access token with callouts for iss, sub, scope, client_id, cognito:groups and exp, naming who sets each value and which stage checks it](docs/images/token-1-signin.png)
 
@@ -105,8 +117,8 @@ Three tokens are involved. Each step below shows the token it produces as a card
 ![Card of the pod's decoded JWT-SVID with callouts for iss, sub (the SPIFFE ID), aud and exp; EKS workload identity is in preview](docs/images/token-2-jwt-svid.png)
 
 *Figure 9. Token 2: the pod's JWT-SVID, the actor token.*
-3. **Exchange.** The agent calls Cognito `GetDerivedToken` with Alice's token as the subject, the JWT-SVID as the actor (`ActorTokenType=ID_TOKEN`, `ActorTokenProviderName=eks-workload`), the audience `mcp-gateway` and the scope `mcp-gateway/tools.call`. Cognito accepts the JWT-SVID because the workload identity provider's OIDC issuer is registered on the user pool as the identity provider `eks-workload`, and that identity provider is enabled on the exchanging app client. No Cognito user is needed for the pod.
-4. **Delegated token.** The token Cognito returns has `sub` = Alice, `aud` = `mcp-gateway`, `scope` = `mcp-gateway/tools.call`, and `act` = `{sub: <the pod's SPIFFE ID>, iss: <the workload identity issuer>, token_type: ...:id_token}`. A pre token generation Lambda trigger adds Alice's groups as `groups`, because an exchanged token has no `cognito:groups`. No refresh token is issued, and the token expires with Alice's token. The agent exchanges again shortly before then (`agent/token_exchange.py`, an `httpx.Auth` the MCP client applies to every request). In the run shown here, the delegated token's `exp` is one second earlier than the sign-in token's.
+3. **Exchange.** The agent calls Cognito `GetDerivedToken` with Alice's token as the subject, the JWT-SVID as the actor (`ActorTokenType=ID_TOKEN`, `ActorTokenProviderName=eks-workload`), the audience `mcp-gateway` and the scopes `openid` and `mcp-gateway/tools.call`. Cognito accepts the JWT-SVID because the workload identity provider's OIDC issuer is registered on the user pool as the identity provider `eks-workload`, and that identity provider is enabled on the exchanging app client. No Cognito user is needed for the pod.
+4. **Delegated token.** The token Cognito returns has `sub` = Alice, `aud` = `mcp-gateway`, `scope` = `mcp-gateway/tools.call openid`, and `act` = `{sub: <the pod's SPIFFE ID>, iss: <the workload identity issuer>, token_type: ...:id_token}`. The token carries Alice's groups as `cognito:groups`, because the exchange includes the `openid` scope. The exchange client can read only the attribute `sub`: `GET /oauth2/userInfo` with the delegated token returns `sub` and `username` and nothing else (`make test` checks it). No refresh token is issued, and the token expires with Alice's token. The agent exchanges again shortly before then (`agent/token_exchange.py`, an `httpx.Auth` the MCP client applies to every request). In the run shown here, the delegated token's `exp` is one second earlier than the sign-in token's.
 
 ![Card of the decoded delegated token with callouts for aud, scope, act.sub, act.iss, groups, iss and exp, naming the check at agentgateway for each](docs/images/token-3-delegated.png)
 
@@ -124,9 +136,10 @@ Figure 3 above shows the same checks along the path.
 | Cognito token endpoint | JWT-SVID | signature and issuer (the registered identity provider `eks-workload`), `aud` = `cognito-actor` | valid | `InvalidParameterException: Invalid actor token` (probe with another `aud`, not in `make test`) |
 | agentgateway JWT authentication (`mcp-authn`) | delegated token | signature (Cognito JWKS), `iss`, `exp`; `aud` only if the token has one | Cognito's user pool issuer | 401 (`make test`: no token gives `no bearer token found`) |
 | agentgateway authorization (`mcp-delegation`) | delegated token | `aud` | `mcp-gateway` | 403 (`make test`: sign-in token without exchange, which has no `aud`) |
-| `mcp-delegation` | delegated token | `scope` contains | `mcp-gateway/tools.call` | 403 (rule in the policy; not isolated by `make test`) |
+| `mcp-delegation` | delegated token | `scope` contains | `mcp-gateway/tools.call` (`openid` may be present next to it) | 403 (`make test`: an exchange that asks for `openid` only) |
 | `mcp-delegation` | delegated token | `act` present, `act.sub`, `act.iss` | the `customer-agent` SPIFFE ID, the workload identity issuer | 403 (`make test`: no actor, and a pod under service account `other-agent`) |
-| agentgateway tool authorization (`mcp-tool-authz`) | delegated token | `groups` | `lookup_order`: any user; `initiate_return`: group `support` | the tool call is not authorized (rule in the policy; not exercised by `make test`) |
+| agentgateway tool authorization (`mcp-tool-authz`) | delegated token | `cognito:groups` | `lookup_order`: any user; `initiate_return`: group `support` | the tool is not offered and the call is refused (`make test`: `bob`, who is in no group, is not offered `initiate_return`) |
+| Cognito userInfo endpoint | delegated token | attributes the exchange client can read (`read_attributes` in `scripts/workload_identity.py`) | `sub` only | the response holds `sub` and `username` and no other attribute (`make test`) |
 | MCP server NetworkPolicy (`k8s/policies/mcp-server-gateway-only.yaml`) | none (source pod) | caller is an agentgateway pod | only pods labelled `gateway.networking.k8s.io/gateway-name: agentgateway` in `agentgateway-system` | the connection times out (`make test`: pod calls the MCP server directly) |
 6. **MCP server.** It reads the orders table with its own Pod Identity role. `k8s/policies/mcp-server-gateway-only.yaml` admits only the agentgateway pods.
 
@@ -144,7 +157,7 @@ Facts that shape the design:
 | `Makefile` | `deploy`, `test`, `destroy`, `check`, `show-tokens` |
 | `agent/` | Chat UI (Chainlit) and Strands agent in one pod: `app.py`, `token_exchange.py` (JWT-SVID + `GetDerivedToken` + refresh), `entrypoint.py` (loads secrets from Secrets Manager), `check_mcp.py` (used by the smoke test), unit test |
 | `mcp-server/` | A minimal MCP server with `lookup_order` and `initiate_return`, backed by DynamoDB |
-| `terraform/` | VPC, EKS Auto Mode cluster, Cognito (pool, Managed Login, resource server, app client, group, Lambda trigger), IAM roles and Pod Identity associations, DynamoDB, ECR, Secrets Manager, and `modules/cloudfront-alb` (HTTPS front door) |
+| `terraform/` | VPC, EKS Auto Mode cluster, Cognito (pool, Managed Login, resource server, app client, group), IAM roles and Pod Identity associations, DynamoDB, ECR, Secrets Manager, and `modules/cloudfront-alb` (HTTPS front door) |
 | `scripts/workload_identity.py` | Creates and deletes what Terraform cannot yet: the IAM for agents provider and template, workload identity on the associations, the Cognito identity provider for the issuer, and the exchange app client |
 | `k8s/` | Namespace, agentgateway Gateway, MCP server, agent, and policies |
 | `scripts/` | `deploy.sh`, `test.sh`, `destroy.sh` (called by `make`), the browser steps, the leftover check and the scan |
@@ -164,7 +177,7 @@ Facts that shape the design:
 
 ## Cost
 
-While it runs, the sample is billed for: the EKS cluster (per hour), EKS Auto Mode nodes (EC2 plus the Auto Mode management fee), one NAT gateway, one ALB, CloudFront requests and data transfer, the Cognito Essentials plan (per monthly active user), Lambda and DynamoDB requests (on demand), ECR storage, Secrets Manager secrets, CloudWatch Logs, and Bedrock model calls. Run `make destroy` when you are done.
+While it runs, the sample is billed for: the EKS cluster (per hour), EKS Auto Mode nodes (EC2 plus the Auto Mode management fee), one NAT gateway, one ALB, CloudFront requests and data transfer, the Cognito Essentials plan (per monthly active user), DynamoDB requests (on demand), ECR storage, Secrets Manager secrets, CloudWatch Logs, and Bedrock model calls. Run `make destroy` when you are done.
 
 ## HTTPS address
 
@@ -186,7 +199,7 @@ To use your own domain, add an ACM certificate in `us-east-1` and a Route 53 ali
 make destroy
 ```
 
-It deletes the Kubernetes namespace (which releases the ALB targets), then the workload identity provider and template, the Cognito identity provider, the exchange client and the scripts' secrets. Then it runs `terraform destroy` (CloudFront, ALB, cluster, VPC, Cognito, Lambda and its log group, roles, DynamoDB, ECR with its images) and finally `scripts/leftovers.py`, which exits non-zero if anything tagged `sample=<name>`, or named after the sample, is still there. It is safe to run again.
+It deletes the Kubernetes namespace (which releases the ALB targets), then the workload identity provider and template, the Cognito identity provider, the exchange client and the scripts' secrets. Then it runs `terraform destroy` (CloudFront, ALB, cluster, VPC, Cognito, roles, DynamoDB, ECR with its images) and finally `scripts/leftovers.py`, which exits non-zero if anything tagged `sample=<name>`, or named after the sample, is still there. It is safe to run again.
 
 ## ID-JAG
 
