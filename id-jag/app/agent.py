@@ -15,6 +15,7 @@ usage: python agent.py <mode> [id-token-file]
   id-jag         stop after step 2 and send the ID-JAG to the gateway
   no-token       send no token to the gateway
   other-role     ask ZTS for a role alice does not hold
+  other-audience ask for an ID-JAG addressed to a different authorization server, then redeem it
   direct         step 1-3, then call the MCP server directly, around the gateway
 Prints one line starting with ALLOWED or DENIED as the last line.
 """
@@ -61,12 +62,12 @@ def show(label, jwt, keys):
     print(f"  {label}: " + ", ".join(f"{k}={c[k]}" for k in keys if k in c))
 
 
-def exchange_for_id_jag(zts, id_token, role):
+def exchange_for_id_jag(zts, id_token, role, audience=None):
     r = zts.post(f"{ZTS}/oauth2/token", data={
         "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
         "requested_token_type": JAG,
         "subject_token_type": "urn:ietf:params:oauth:token-type:id_token",
-        "subject_token": id_token, "scope": role, "audience": ISSUER})
+        "subject_token": id_token, "scope": role, "audience": audience or ISSUER})
     r.raise_for_status()
     body = r.json()
     assert body["issued_token_type"] == JAG, body
@@ -111,7 +112,8 @@ def main():
             elif mode != "no-token":
                 role = "idjag:role.admin" if mode == "other-role" else ROLE
                 print("step 2: exchange the ID token for an ID-JAG at Athenz ZTS (RFC 8693)")
-                id_jag = exchange_for_id_jag(zts, id_token, role)
+                id_jag = exchange_for_id_jag(zts, id_token, role,
+                                             "https://other.example.com/zts/v1" if mode == "other-audience" else None)
                 print(f"  header typ={header(id_jag)['typ']}")
                 show("ID-JAG claims", id_jag, ["iss", "sub", "aud", "client_id", "scope"])
                 if mode == "id-jag":
@@ -141,4 +143,5 @@ def main():
             sys.exit(2)
 
 
-main()
+if __name__ == "__main__":
+    main()

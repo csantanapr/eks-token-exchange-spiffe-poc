@@ -57,6 +57,7 @@ check DENIED raw-id-token "alice's Cognito ID token sent to the gateway"
 check DENIED id-jag "the ID-JAG sent to the gateway (it is not an access token)"
 check DENIED no-token "no token"
 check DENIED other-role "ID-JAG for a role alice does not hold (refused by ZTS)"
+check DENIED other-audience "ID-JAG addressed to a different server, redeemed here (refused by ZTS)"
 check DENIED direct "pod calls the MCP server directly, around the gateway"
 
 step "Every AWS resource carries auto-delete=no"

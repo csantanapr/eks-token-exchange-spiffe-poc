@@ -55,7 +55,7 @@ step 4: call the MCP tool through agentgateway
 ALLOWED tools=['lookup_order', 'list_orders'] lookup_order: { "order_id": "ORD-1001", "item": "Wireless Mouse", "status": "delivered" }
 ```
 
-Five cases are refused, each at the layer that should refuse it:
+Six cases are refused, each at the layer that should refuse it:
 
 | Case | Result |
 | --- | --- |
@@ -63,6 +63,7 @@ Five cases are refused, each at the layer that should refuse it:
 | the ID-JAG sent to the gateway | agentgateway, HTTP 401 (audience is the issuer, not `idjag`) |
 | no token | agentgateway, HTTP 401 |
 | an ID-JAG for a role alice does not hold | Athenz ZTS, HTTP 403 (`user.alice is not included in the requested role(s)`) |
+| an ID-JAG addressed to a different server, redeemed here | Athenz ZTS, HTTP 400 (`Unknown jag assertion audience`) |
 | the agent pod calls the MCP server directly | connection timeout (network policy: only the gateway may connect) |
 
 ## How it works
@@ -72,6 +73,43 @@ Five cases are refused, each at the layer that should refuse it:
 3. **Access token.** The agent sends the ID-JAG to ZTS with `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer`. ZTS checks the `typ`, the audience, and that the ID-JAG's `client_id` is the calling service, and returns a one-hour access token for role `tools-caller`.
 4. **Tool call.** The agent calls the MCP server through agentgateway with only that access token.
 5. **Gateway check.** agentgateway fetches Athenz's signing keys from the public issuer address over HTTPS and requires the issuer, the audience `idjag` and the role `tools-caller`.
+
+### What each token carries
+
+Real decoded tokens from a run of this sample, with signatures cut and identifiers replaced by placeholders. Each card highlights the values a stage checks. A numbered callout says what the value means, who set it and which stage checks it. The same data as text, with the request and response fields of both exchanges, is in [docs/tokens.md](docs/tokens.md). Print it for your own deployment with `make -s --no-print-directory -C id-jag show-tokens`. ID-JAG is an Internet-Draft that may change; [research.md](research.md) reads revision 06. Cognito issues only the first token.
+
+**1. Alice's Cognito ID token (the subject token).** Obtained from the authorization code flow with PKCE at Managed Login. Athenz checks its issuer, signature and `aud`, and maps `cognito:username` to `user.alice`.
+
+![Card of alice's Cognito ID token with six numbered callouts: iss, aud, cognito:username, sub, token_use and exp, each with who set it and which stage checks it](docs/images/idjag-1-id-token.png)
+
+*Figure 3. The ID token.*
+
+**2. The ID-JAG.** Obtained by posting the ID token to Athenz ZTS as a token exchange (`requested_token_type` `id-jag`). The response says `token_type` `N_A`: it is not an access token. HTTP 403 if alice does not hold the requested role, and HTTP 400 if it is redeemed at an issuer it is not addressed to.
+
+![Card of the ID-JAG with nine numbered callouts: typ, sub, aud, client_id, scope, the request's requested_token_type and audience, and the response's token_type and issued_token_type](docs/images/idjag-2-id-jag.png)
+
+*Figure 4. The ID-JAG and the exchange fields.*
+
+**3. The access token.** Obtained by posting the ID-JAG to Athenz ZTS as a JWT bearer grant. agentgateway checks it: a wrong signature or issuer, or an `aud` other than `idjag`, is HTTP 401.
+
+![Card of the access token with eight numbered callouts: iss, aud, scp, sub, client_id, cnf, the request's grant_type and the response's token_type](docs/images/idjag-3-access-token.png)
+
+*Figure 5. The access token that agentgateway checks.*
+
+**What is checked where.** Every row comes from the file named in the first column. The results are from `make -C id-jag test` unless a row says otherwise.
+
+| Stage (file) | Token inspected | Property checked | Expected | On mismatch |
+| --- | --- | --- | --- | --- |
+| Athenz ZTS token exchange (trusted issuer from `scripts/athenz.sh`, `providers.json`) | Cognito ID token | signature and issuer | signed with the user pool's keys (`jwksUri`), issuer = the pool | not exercised by `make test` |
+| Athenz ZTS token exchange (client ID set in `athenz_bootstrap`, `scripts/athenz.sh`) | Cognito ID token | `aud` | the app client ID registered for service `idjag.agent` | not exercised by `make test` |
+| Athenz ZTS token exchange (role and policy created in `athenz_bootstrap`) | the requested `scope` | `user.alice` (from `plugin/CognitoTokenExchangeProvider.java`) is a member of the role; `idjag.agent` holds `zts.jag_exchange` on it | `idjag:role.tools-caller` | HTTP 403 `principal user.alice is not included in the requested role(s)` (`make test`: a request for `idjag:role.admin`) |
+| Athenz ZTS redemption | ID-JAG | `aud` | the issuer address, which `scripts/athenz.sh` sets as `athenz.zts.oauth_issuer` | HTTP 400 `Unknown jag assertion audience` (`make test`: an ID-JAG addressed to another server) |
+| Athenz ZTS redemption | ID-JAG | `client_id` is the calling service | `idjag.agent` | not exercised by `make test` (Athenz documents this check in `docs/zts_token_exchange_requirements.md` of AthenZ/athenz) |
+| agentgateway JWT authentication (`jwt-authn`, `k8s/policy.yaml`) | access token | signature (keys fetched from the issuer address over HTTPS), `iss` | `https://<id>.cloudfront.net/zts/v1` | 401 (`make test`: the Cognito ID token, `token uses the unknown key`) |
+| `jwt-authn` | access token | `aud` | `idjag` | 401 (`make test`: the ID-JAG, `InvalidAudience`) |
+| `jwt-authn` | none | a bearer token is present | any token | 401 `no bearer token found` (`make test`) |
+| agentgateway authorization (`mcp-authz`, `k8s/policy.yaml`) | access token | `scp` contains | `tools-caller` | 403 (not exercised by `make test`) |
+| MCP server NetworkPolicy (`mcp-server-gateway-only`, `k8s/mcp-server.yaml`) | none (source pod) | caller is an agentgateway pod | only pods labelled `gateway.networking.k8s.io/gateway-name: agentgateway` in `agentgateway-system` | the connection times out (`make test`: the agent calls the MCP server directly) |
 
 Design notes:
 
@@ -94,5 +132,5 @@ An EKS cluster, one NAT gateway, one Application Load Balancer and one EKS Auto 
 | [k8s/](k8s/) | the Athenz patch, the public nginx, agentgateway policy, MCP server, agent pod |
 | [app/](app/) | the MCP server and the agent's four steps |
 | [scripts/](scripts/) | `deploy.sh`, `test.sh`, `destroy.sh` and their helpers |
-| [docs/](docs/) | the figures (`id-jag-flow.drawio`, two pages) |
+| [docs/](docs/) | the figures (`id-jag-flow.drawio`, two pages), the token cards (`images/`) and [tokens.md](docs/tokens.md) |
 | [research.md](research.md) | what ID-JAG is, who supports it, and the measured Cognito results |
